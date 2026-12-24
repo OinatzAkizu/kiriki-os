@@ -4,7 +4,16 @@ Sistema operativo personal con agentes de IA. Reúne finanzas, trading, arbitraj
 
 Versión actual: **0.1**. El estado de cada versión está en [docs/ROADMAP.md](docs/ROADMAP.md).
 
-## Qué necesitas
+## La forma más rápida
+
+Solo necesitas [Docker Desktop](https://www.docker.com/products/docker-desktop/) abierto.
+
+- **Windows**: doble clic en `INICIAR.bat`.
+- **macOS y Linux**: `./iniciar.sh`
+
+La primera vez crea las claves en `.env`, prepara la base de datos y tarda unos minutos. **Guarda ese archivo**: contiene la contraseña de la base de datos y la clave de cifrado. Para parar, `docker compose down`; tus datos se conservan. No uses `docker compose down -v`: los borra.
+
+## Instalarlo sin Docker: qué necesitas
 
 - Node.js 22 o superior
 - PostgreSQL 15 o superior (desarrollado y probado con la 16)
