@@ -53,7 +53,7 @@ export function DayRail({ items, tz }: { items: RailItem[]; tz: string }) {
               <span className="truncate text-2xs text-text-2"><span className="num font-mono">{i.time}</span> {i.clash ? 'Se solapa' : (i.detail ?? KIND[i.kind])}</span>
             </Link>
           ))}
-          {now && <div aria-hidden className="pointer-events-none absolute inset-y-0 z-10 w-0.5 bg-mark" style={{ left: X(mins(now)) }}><span className="num absolute top-0 left-0 rounded-r-[4px] bg-mark px-1 font-mono text-2xs font-[560] text-bg">{now}</span></div>}
+          {now && <div aria-hidden className="pointer-events-none absolute inset-y-0 z-10 w-0.5 bg-mark" style={{ left: X(mins(now)) }}><span className={`num absolute top-0 bg-mark px-1 font-mono text-2xs font-[560] text-bg ${mins(now) >= 23 * 60 ? 'right-0 rounded-l-[4px]' : 'left-0 rounded-r-[4px]'}`}>{now}</span></div>}
         </div>
       )}
     </div>
