@@ -1,0 +1,100 @@
+# KIRIKI OS
+
+Sistema operativo personal con agentes de IA. Reúne finanzas, trading, arbitraje, proyectos, negocios y productividad en una sola base de datos, y un coordinador, KIRIKI, que consulta esos datos y reparte el trabajo entre especialistas.
+
+Versión actual: **0.1**. El estado de cada versión está en [docs/ROADMAP.md](docs/ROADMAP.md).
+
+## Qué necesitas
+
+- Node.js 22 o superior
+- PostgreSQL 15 o superior (desarrollado y probado con la 16)
+- Opcional: una clave de un proveedor de IA, o un modelo local como Ollama. Sin IA funciona todo menos la conversación libre.
+
+## Instalación
+
+```bash
+npm ci
+cp .env.example .env
+```
+
+Crea la base de datos (o usa una que ya tengas y ajusta `DATABASE_URL` en `.env`):
+
+```bash
+sudo -u postgres psql -c "create role kiriki login password 'kiriki'" -c "create database kiriki owner kiriki"
+```
+
+Genera la clave de cifrado y pégala en `KIRIKI_ENCRYPTION_KEY`:
+
+```bash
+openssl rand -base64 32
+```
+
+Prepara las tablas y arranca:
+
+```bash
+npm run db:migrate
+npm run dev                      # desarrollo
+npm run build && npm start       # producción
+```
+
+Abre <http://localhost:3000>. La primera persona que se registra crea su cuenta; después el registro se cierra, salvo que pongas `KIRIKI_ALLOW_SIGNUPS=true`.
+
+En la bienvenida puedes cargar **datos de demostración**. Van marcados, una banda lo recuerda en todas las pantallas y se quitan con un clic sin tocar tus registros.
+
+## Activar la IA
+
+En **Configuración → Modelos de IA**:
+
+| Proveedor | Tipo | Dirección |
+| --- | --- | --- |
+| Anthropic | Anthropic | No hace falta |
+| OpenAI, OpenRouter, Groq, Mistral… | Compatible con OpenAI | La que indique el proveedor, terminada en `/v1` |
+| Ollama | Compatible con OpenAI | `http://localhost:11434/v1` |
+| LM Studio | Compatible con OpenAI | `http://localhost:1234/v1` |
+
+Pega la clave, pulsa para listar los modelos, elige uno y comprueba la conexión. El modelo debe admitir **uso de herramientas**: los agentes lo necesitan para leer tus datos. Puedes asignar un modelo distinto a cada agente.
+
+Con Docker, la dirección de un modelo que corre en tu equipo es `http://host.docker.internal:11434/v1`.
+
+Los modelos en redes privadas se admiten solo mientras el registro está cerrado. Para cambiarlo, usa `KIRIKI_ALLOW_PRIVATE_AI_HOSTS`.
+
+## Docker
+
+```bash
+# En .env: POSTGRES_PASSWORD (letras y números) y KIRIKI_ENCRYPTION_KEY
+docker compose up --build -d
+```
+
+La aplicación queda en <http://localhost:3000>, solo accesible desde el propio equipo. Las tablas se crean o actualizan al arrancar.
+
+## Llevarlo a un servidor
+
+La imagen sirve en cualquier plataforma que ejecute contenedores y ofrezca PostgreSQL. Ten en cuenta:
+
+- Ponlo detrás de un proxy con **HTTPS** que envíe `X-Forwarded-Proto` y `X-Forwarded-Host`. Con ello la cookie de sesión se marca como segura.
+- Las automatizaciones necesitan un proceso encendido. Si la plataforma duerme el servidor web, pon `KIRIKI_INLINE_WORKER=false` y deja `npm run worker` en otro proceso. Ese proceso se ejecuta desde el código del repositorio, no desde la imagen.
+- Haz copias de PostgreSQL. Todo está ahí, documentos incluidos.
+- Guarda `KIRIKI_ENCRYPTION_KEY`. Si la pierdes, tendrás que volver a introducir las claves de IA.
+
+## Pruebas
+
+```bash
+npm run check        # tipos, estilo y pruebas de dominio y servidor
+npm run build && npm run test:e2e
+```
+
+Antes de la primera vez, crea sus dos bases de datos, que **se vacían en cada ejecución**, e instala el navegador:
+
+```bash
+sudo -u postgres psql -c "create database kiriki_test owner kiriki" -c "create database kiriki_e2e_test owner kiriki"
+npx playwright install chromium
+```
+
+Las pruebas con agentes hablan con un servidor de IA simulado que solo existe en `tests/`. La aplicación no contiene respuestas inventadas.
+
+## Documentación
+
+- [DESIGN.md](DESIGN.md): sistema de diseño
+- [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md): capas, datos y motor de agentes
+- [docs/SEGURIDAD.md](docs/SEGURIDAD.md): medidas y límites
+- [docs/ROADMAP.md](docs/ROADMAP.md): qué hay y qué falta

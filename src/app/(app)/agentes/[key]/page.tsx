@@ -21,7 +21,7 @@ export default async function Agent({ params }: { params: Promise<{ key: string 
   const [a, providers, runs] = await Promise.all([agentConfig(user.id, key), listProviders(user.id), recentRuns(user.id, { agentKey: key, limit: 12 })]);
   const now = new Date();
   return (
-    <Page title={a.name} back={{ href: '/agentes', label: 'Agentes' }} actions={<>{key === 'kiriki' ? <span className="text-xs text-text-3">Siempre activo</span> : <span className="flex items-center gap-2 text-sm text-text-2">{a.enabled ? 'Activado' : 'Desactivado'}<AgentSwitch agent={key} name={a.name} enabled={a.enabled} /></span>}<AssignTask only={key} ready={providers.length > 0} agents={[{ key, name: a.name, enabled: a.enabled }]} /></>}>
+    <Page title={a.name} back={{ href: '/agentes', label: 'Agentes' }} actions={<>{key === 'kiriki' ? <span className="text-xs whitespace-nowrap text-text-3">Siempre activo</span> : <span className="flex items-center gap-2 text-sm text-text-2">{a.enabled ? 'Activado' : 'Desactivado'}<AgentSwitch agent={key} name={a.name} enabled={a.enabled} /></span>}<AssignTask only={key} ready={providers.length > 0} agents={[{ key, name: a.name, enabled: a.enabled }]} /></>}>
       <p className="max-w-[70ch] text-base text-text-2">{a.role}.</p>
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
         <AgentSettings agent={key} instructions={a.instructions} providerId={a.providerId} providers={providers.map((p) => ({ id: p.id, label: p.label, model: p.model }))} tools={toolsOf(key).map((x) => ({ name: x.name, label: x.label, risk: x.risk, permission: permissionFor(x, a.permissions), standard: x.permission }))} />
