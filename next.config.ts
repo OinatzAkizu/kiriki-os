@@ -1,7 +1,8 @@
 import type { NextConfig } from 'next';
 
 const config: NextConfig = {
-  output: 'standalone',
+  // La imagen de Docker usa la salida autónoma; `next start` necesita la normal.
+  output: process.env.KIRIKI_STANDALONE ? 'standalone' : undefined,
   poweredByHeader: false,
   serverExternalPackages: ['@node-rs/argon2', 'postgres', 'unpdf'],
   turbopack: { root: import.meta.dirname },

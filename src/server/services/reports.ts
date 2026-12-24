@@ -38,7 +38,7 @@ async function build(ctx: Ctx, type: ReportType): Promise<Draft> {
     return {
       title: `Briefing del ${formatDay(today, 'long')}`,
       summary: `${agenda.summary} entre hoy y mañana. ${alerts.summary}. ${plural(tasks.filter((k) => k.status !== 'done').length, 'tarea pendiente', 'tareas pendientes')}.`,
-      blocks: [...agenda.blocks, ...alerts.blocks, { type: 'list', title: 'Empieza por aquí', href: '/proyectos?vista=tareas', items: top.map((k) => ({ text: k.title, detail: [k.project, k.dueDate && formatDay(k.dueDate, 'short')].filter(Boolean).join(' · ') || undefined, tone: k.dueDate && k.dueDate < today ? 'neg' as const : undefined, href: `/proyectos?vista=tareas&abrir=${k.id}` })) }],
+      blocks: [...agenda.blocks, ...alerts.blocks, { type: 'list', title: 'Empieza por aquí', href: '/proyectos?vista=tareas', items: top.map((k) => ({ text: k.title, detail: [k.project, k.dueDate && formatDay(k.dueDate, 'short')].filter(Boolean).join(', ') || undefined, tone: k.dueDate && k.dueDate < today ? 'neg' as const : undefined, href: `/proyectos?vista=tareas&abrir=${k.id}` })) }],
     };
   }
 
@@ -63,7 +63,7 @@ async function build(ctx: Ctx, type: ReportType): Promise<Draft> {
           { label: 'Trading', value: s.net, format: 'moneySigned', note: plural(s.count, 'operación', 'operaciones') }, { label: 'Partidos', value: played.length, format: 'number' }, { label: 'Tareas hechas', value: done.length, format: 'number' },
         ] },
         ...(await query(ctx, 'goals_overview')).blocks,
-        { type: 'list', title: 'Prioridades para la próxima semana', href: '/proyectos?vista=tareas', items: plan.map((k) => ({ text: k.title, detail: [k.project, k.dueDate && formatDay(k.dueDate, 'short')].filter(Boolean).join(' · ') || undefined, href: `/proyectos?vista=tareas&abrir=${k.id}` })) },
+        { type: 'list', title: 'Prioridades para la próxima semana', href: '/proyectos?vista=tareas', items: plan.map((k) => ({ text: k.title, detail: [k.project, k.dueDate && formatDay(k.dueDate, 'short')].filter(Boolean).join(', ') || undefined, href: `/proyectos?vista=tareas&abrir=${k.id}` })) },
         { type: 'list', title: 'Ya en la agenda', href: '/calendario', items: next.filter((x) => x.source !== 'task').map((x) => ({ text: x.title, detail: [formatDay(x.day, 'long'), x.time].filter(Boolean).join(', '), href: x.href })) },
         { type: 'list', title: 'Conviene resolver', items: insights.filter((x) => x.severity !== 'info').slice(0, 6).map((x) => ({ text: x.title, detail: x.detail, tone: x.severity === 'critical' ? 'neg' as const : 'warn' as const, href: x.href })) },
       ],

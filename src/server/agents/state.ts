@@ -4,6 +4,8 @@ import type { ModelMessage, ToolCall, ToolResult, ToolSpec } from '../ai/types';
 export interface PendingCall {
   call: ToolCall;
   stepId?: string;
+  /** Momento de la petición, para mostrar los pasos en su orden */
+  at?: number;
   approvalId?: string;
   childRunId?: string;
   result?: ToolResult;

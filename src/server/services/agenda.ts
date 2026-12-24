@@ -27,7 +27,7 @@ export async function loadAgenda(ctx: Ctx, from: Day, to: Day): Promise<AgendaIt
     })),
     ...matches.map((m): AgendaItem => ({
       id: m.id, source: 'match', title: `${m.homeTeam} – ${m.awayTeam}`,
-      detail: [m.role, m.venue, m.status === 'done' ? MATCH_STATUS.done : null].filter(Boolean).join(' · '),
+      detail: [m.role, m.venue, m.status === 'done' ? MATCH_STATUS.done : null].filter(Boolean).join(', '),
       day: dayIn(m.startsAt, ctx.tz), time: timeIn(m.startsAt, ctx.tz), startsAt: m.startsAt, href: `/arbitraje?abrir=${m.id}`, done: m.status === 'done',
     })),
     ...tasks.map((k): AgendaItem => ({

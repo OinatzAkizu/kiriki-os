@@ -2,11 +2,13 @@ import next from 'eslint-config-next';
 import nextTs from 'eslint-config-next/typescript';
 
 const config = [
-  { ignores: ['.next/**', 'node_modules/**', 'playwright-report/**', 'test-results/**', 'next-env.d.ts'] },
+  { ignores: ['dist/**', '.next/**', 'node_modules/**', 'playwright-report/**', 'test-results/**', 'next-env.d.ts'] },
   ...next,
   ...nextTs,
   {
     rules: {
+      // Al entrar, salir o empezar un chat se recarga a propósito: no debe quedar estado de la sesión anterior.
+      '@next/next/no-location-assign-relative-destination': 'off',
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
     },
   },

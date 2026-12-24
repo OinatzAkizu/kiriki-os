@@ -1,0 +1,36 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: kiriki
+      POSTGRES_DB: kiriki
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD en .env}
+    volumes:
+      - datos:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U kiriki -d kiriki']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      # Usa letras y números en la contraseña: va dentro de una URL.
+      DATABASE_URL: postgres://kiriki:${POSTGRES_PASSWORD}@db:5432/kiriki
+      KIRIKI_ENCRYPTION_KEY: ${KIRIKI_ENCRYPTION_KEY:?Genera una con openssl rand -base64 32}
+      KIRIKI_ALLOW_SIGNUPS: ${KIRIKI_ALLOW_SIGNUPS:-false}
+      KIRIKI_ALLOW_PRIVATE_AI_HOSTS: ${KIRIKI_ALLOW_PRIVATE_AI_HOSTS:-}
+    ports:
+      - '127.0.0.1:3000:3000'
+    extra_hosts:
+      # Para llegar a Ollama o LM Studio en el propio equipo.
+      - 'host.docker.internal:host-gateway'
+    restart: unless-stopped
+
+volumes:
+  datos:

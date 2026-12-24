@@ -84,6 +84,13 @@ export interface StartRun {
   conversationId?: string; parentRunId?: string; automationId?: string; tainted?: boolean; attachments?: { id: string; name: string }[];
 }
 
+/** El historial arrastra lo leído antes: si la conversación tocó contenido externo, la cautela sigue en los mensajes siguientes. */
+async function readExternal(conversationId: string): Promise<boolean> {
+  const [r] = await db.select({ id: t.runs.id }).from(t.runs)
+    .where(and(eq(t.runs.conversationId, conversationId), sql`${t.runs.state}->>'tainted' = 'true'`)).limit(1);
+  return !!r;
+}
+
 /** Crea la ejecución en cola. No llama al modelo: eso lo hace `advance`. */
 export async function createRun(ctx: Ctx, s: StartRun): Promise<string> {
   const team = await agentConfigs(ctx.userId);
@@ -99,7 +106,7 @@ export async function createRun(ctx: Ctx, s: StartRun): Promise<string> {
     system: await systemPrompt(ctx, agent, s.input),
     tools: specsFor(agent, team, s.trigger !== 'delegation'),
     messages: [...(s.conversationId && s.trigger === 'chat' ? await history(s.conversationId) : []), { role: 'user', content: withAttachments(s.input, s.attachments ?? []) }],
-    pending: [], tainted: s.tainted ?? false, turns: 0,
+    pending: [], tainted: s.tainted ?? (s.conversationId ? await readExternal(s.conversationId) : false), turns: 0,
   };
   await db.update(t.runs).set({ state }).where(eq(t.runs.id, run!.id));
   return run!.id;
@@ -196,11 +203,16 @@ async function loop(run: RunRow, state: RunState, abort: AbortController): Promi
       await finish(run, 'done', { output: result.text, tainted: state.tainted });
       return false;
     }
-    if (result.text.trim()) await db.insert(t.runSteps).values({ userId: run.userId, runId: run.id, kind: 'note', name: 'note', summary: result.text.slice(0, 4000), status: 'done', finishedAt: new Date() });
-    state.pending = result.toolCalls.map((call) => ({ call }));
+    if (result.text.trim()) await db.insert(t.runSteps).values({ createdAt: new Date(Date.now() - 1), userId: run.userId, runId: run.id, kind: 'note', name: 'note', summary: result.text.slice(0, 4000), status: 'done', finishedAt: new Date() });
+    // El orden mostrado es el de la petición, no el de quién acabe antes al trabajar en paralelo.
+    const now = Date.now();
+    state.pending = result.toolCalls.map((call, i) => ({ call, at: now + i }));
     await save({ output: '' });
   }
 }
+
+/** Envuelve texto ajeno; se quitan las marcas que traiga para que no pueda cerrar el envoltorio. */
+const external = (s: string) => `<contenido_externo>\n${s.replace(/<\/?\s*contenido_externo[^>]*>/gi, '')}\n</contenido_externo>`;
 
 /** Todo lo que el usuario ha escrito en esta conversación (o el encargo de la automatización). */
 async function userTexts(run: RunRow): Promise<string[]> {
@@ -218,7 +230,7 @@ async function settle(run: RunRow, state: RunState, agent: AgentConfig, ctx: Too
   const step = async (v: Partial<typeof t.runSteps.$inferInsert>) => {
     if (p.stepId) await db.update(t.runSteps).set(v).where(eq(t.runSteps.id, p.stepId));
     else {
-      const [s] = await db.insert(t.runSteps).values({ userId: run.userId, runId: run.id, kind: call.name === DELEGATE ? 'delegate' : 'tool', name: call.name, callId: call.id, input: call.input, status: 'running', ...v }).returning({ id: t.runSteps.id });
+      const [s] = await db.insert(t.runSteps).values({ createdAt: new Date(p.at ?? Date.now()), userId: run.userId, runId: run.id, kind: call.name === DELEGATE ? 'delegate' : 'tool', name: call.name, callId: call.id, input: call.input, status: 'running', ...v }).returning({ id: t.runSteps.id });
       p.stepId = s!.id;
     }
   };
@@ -265,7 +277,7 @@ async function settle(run: RunRow, state: RunState, agent: AgentConfig, ctx: Too
     if (out.untrusted) state.tainted = true;
     const body = JSON.stringify(out.data ?? out.blocks ?? { ok: true });
     const cut = body.length > RESULT_LIMIT ? `${body.slice(0, RESULT_LIMIT)}… (recortado)` : body;
-    answer(out.untrusted ? `<contenido_externo>\n${cut.replace(/<\/?contenido_externo>/gi, '')}\n</contenido_externo>` : cut);
+    answer(out.untrusted ? external(cut) : cut);
     await step({ status: 'done', summary: out.summary, blocks: out.blocks ?? [], finishedAt: new Date() });
   } catch (e) {
     if (!(e instanceof AppError)) console.error('[herramienta]', call.name, e);
@@ -284,7 +296,7 @@ async function delegate(
     if (child?.status !== 'done') return fail(child?.error ?? 'El encargo se ha cancelado.');
     if (child.state?.tainted) state.tainted = true;
     await step({ status: 'done', summary: child.output.replace(/\s+/g, ' ').slice(0, 280), finishedAt: new Date() });
-    answer(child.state?.tainted ? `<contenido_externo>\n${child.output}\n</contenido_externo>` : child.output);
+    answer(child.state?.tainted ? external(child.output) : child.output);
     return;
   }
   const parsed = delegateSchema.safeParse(p.call.input);

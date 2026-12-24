@@ -84,7 +84,7 @@ export const tradingTools = [
       if (p.mistakes.length) blocks.push({ type: 'table', title: 'Coste de cada error', href: '/trading?vista=plan', columns: [{ key: 'n', label: 'Error' }, { key: 'c', label: 'Veces', format: 'number' }, { key: 'net', label: 'Neto', format: 'moneySigned' }], rows: p.mistakes.map((m) => ({ n: m.name, c: m.count, net: m.net })) });
       blocks.push({ type: 'list', title: 'Control de riesgo', href: '/trading?vista=plan', items: capital && maxRisk
         ? [{ text: p.oversized.length ? `${plural(p.oversized.length, 'operación supera', 'operaciones superan')} el riesgo máximo` : 'Ninguna operación supera el riesgo máximo', detail: `Límite: ${money(round2((capital * maxRisk) / 100), ctx.currency)} (${number(maxRisk)} % del capital)`, tone: p.oversized.length ? 'neg' : 'pos' }]
-        : [{ text: 'Falta configurar el capital y el riesgo máximo', detail: 'Sin ellos no se puede comprobar el tamaño de cada operación.', href: '/configuracion' }] });
+        : [{ text: 'Falta configurar el capital y el riesgo máximo', detail: 'Sin ellos no se puede comprobar el tamaño de cada operación.', href: '/trading?vista=plan' }] });
       return { summary: `${plural(p.offPlan.count, 'operación', 'operaciones')} fuera del plan, ${money(p.offPlan.net, ctx.currency, { signed: true })}`, blocks };
     },
   }),

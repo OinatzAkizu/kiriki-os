@@ -1,6 +1,7 @@
 import 'server-only';
 import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 import type { Block } from '@/domain/blocks';
+import { agentName } from '@/domain/modules';
 import { toolLabel } from '../agents/registry';
 import { treeIds } from '../agents/runtime';
 import { db, t } from '../db';
@@ -30,15 +31,16 @@ export async function loadRun(userId: string, rootId: string): Promise<RunView> 
     db.select().from(t.runSteps).where(inArray(t.runSteps.runId, ids)).orderBy(asc(t.runSteps.createdAt)),
     db.select().from(t.approvals).where(inArray(t.approvals.runId, ids)),
   ]);
+  const order = (childId: string) => steps.findIndex((s) => s.childRunId === childId);
   const view = (r: (typeof runs)[number]): RunView => ({
     id: r.id, parentRunId: r.parentRunId, agentKey: r.agentKey, trigger: r.trigger, status: r.status, input: r.input, output: r.output, error: r.error,
     provider: r.provider, model: r.model, inputTokens: r.inputTokens, outputTokens: r.outputTokens, tainted: r.state?.tainted ?? false,
     createdAt: r.createdAt.toISOString(), finishedAt: iso(r.finishedAt),
     steps: steps.filter((s) => s.runId === r.id).map((s) => {
       const a = approvals.find((x) => x.stepId === s.id);
-      return { id: s.id, kind: s.kind, name: s.name, label: toolLabel(s.name), summary: s.summary, status: s.status, error: s.error, blocks: s.blocks, childRunId: s.childRunId, approval: a ? approvalView(a) : null, input: s.input, startedAt: s.createdAt.toISOString(), finishedAt: iso(s.finishedAt) };
+      return { id: s.id, kind: s.kind, name: s.name, label: s.kind === 'delegate' ? `Delegar en ${agentName(String((s.input as { agent?: string } | null)?.agent))}` : toolLabel(s.name), summary: s.summary, status: s.status, error: s.error, blocks: s.blocks, childRunId: s.childRunId, approval: a ? approvalView(a) : null, input: s.input, startedAt: s.createdAt.toISOString(), finishedAt: iso(s.finishedAt) };
     }),
-    children: runs.filter((c) => c.parentRunId === r.id).map(view),
+    children: runs.filter((c) => c.parentRunId === r.id).sort((a, b) => order(a.id) - order(b.id)).map(view),
   });
   return view(runs.find((r) => r.id === rootId)!);
 }

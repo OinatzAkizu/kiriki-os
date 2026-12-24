@@ -22,7 +22,7 @@ export const refereeingTools = [
         { label: 'Pendiente de cobro', value: r.pending, format: 'money', note: r.unpaid.length ? plural(r.unpaid.length, 'partido', 'partidos') : undefined, tone: r.pending ? 'warn' : undefined },
         { label: 'Nota media del informador', value: r.assessor, format: 'number' },
       ] }];
-      if (r.upcoming.length) blocks.push({ type: 'list', title: 'Próximas designaciones', href: '/arbitraje', items: r.upcoming.slice(0, 6).map((m) => ({ text: matchName(m), detail: [formatDateTime(m.startsAt, ctx.tz), m.competition, m.role, m.venue].filter(Boolean).join(' · '), href: `/arbitraje?abrir=${m.id}` })) });
+      if (r.upcoming.length) blocks.push({ type: 'list', title: 'Próximas designaciones', href: '/arbitraje', items: r.upcoming.slice(0, 6).map((m) => ({ text: matchName(m), detail: [formatDateTime(m.startsAt, ctx.tz), m.competition, m.role, m.venue].filter(Boolean).join(', '), href: `/arbitraje?abrir=${m.id}` })) });
       if (r.byCompetition.length) blocks.push({ type: 'table', title: 'Por competición', href: '/arbitraje?vista=analisis', columns: [{ key: 'k', label: 'Competición' }, { key: 'n', label: 'Partidos', format: 'number' }, { key: 'i', label: 'Ingresos', format: 'money' }, { key: 's', label: 'Mi nota', format: 'number' }, { key: 'a', label: 'Informador', format: 'number' }], rows: r.byCompetition.map((c) => ({ k: c.key, n: c.count, i: c.income, s: c.self, a: c.assessor })) });
       return { summary: `${plural(r.upcoming.length, 'designación próxima', 'designaciones próximas')}, ${money(r.pending, ctx.currency)} por cobrar`, blocks };
     },
@@ -40,7 +40,7 @@ export const refereeingTools = [
         data: { partidos: ms.slice(0, 40).map((m) => ({ fecha: dayIn(m.startsAt, ctx.tz), partido: matchName(m), categoria: m.category, funcion: m.role, miNota: m.selfRating, informador: m.assessorRating, errores: m.mistakes, aprendizajes: m.learnings })), porMes: r.byMonth },
         blocks: [
           { type: 'table', title: 'Evolución mensual', href: '/arbitraje?vista=analisis', columns: [{ key: 'm', label: 'Mes' }, { key: 'n', label: 'Partidos', format: 'number' }, { key: 's', label: 'Mi nota', format: 'number' }, { key: 'a', label: 'Informador', format: 'number' }], rows: r.byMonth.slice(-12).map((x) => ({ m: formatMonth(x.key, 'monthShort'), n: x.count, s: x.self, a: x.assessor })) },
-          { type: 'list', title: 'Errores y aprendizajes', href: '/arbitraje', items: noted.slice(0, 8).map((m) => ({ text: matchName(m), detail: [m.mistakes, m.learnings].filter(Boolean).join(' · '), href: `/arbitraje?abrir=${m.id}` })) },
+          { type: 'list', title: 'Errores y aprendizajes', href: '/arbitraje', items: noted.slice(0, 8).map((m) => ({ text: matchName(m), detail: [m.mistakes, m.learnings].filter(Boolean).join(', '), href: `/arbitraje?abrir=${m.id}` })) },
         ],
       };
     },

@@ -99,7 +99,7 @@ export const ENTITIES: Record<EntityKey, EntityDef> = {
     },
   },
   transactions: {
-    one: 'movimiento', many: 'movimientos', newLabel: 'Nuevo movimiento', href: '/finanzas', titleField: 'description',
+    one: 'movimiento', many: 'movimientos', newLabel: 'Nuevo movimiento', href: '/finanzas?vista=movimientos', titleField: 'description',
     fields: {
       kind: { type: 'select', label: 'Tipo', options: TRANSACTION_KINDS, required: true, default: 'expense' },
       amount: { type: 'number', unit: 'money', label: 'Importe', required: true, min: 0.01, help: 'Siempre en positivo.' },

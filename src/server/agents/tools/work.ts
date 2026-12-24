@@ -5,6 +5,7 @@ import type { Block } from '@/domain/blocks';
 import { MILESTONE_STATUS, PRIORITIES, PROJECT_STATUS, STAGES, TASK_KINDS, TASK_STATUS } from '@/domain/entities';
 import { money, percent, plural, round2 } from '@/domain/format';
 import { PACE_LABEL } from '@/domain/goals';
+import { quote } from '@/domain/quote';
 import { addDays, dayIn, formatDay, isDay, relativeDay } from '@/domain/time';
 import { loadAgenda } from '../../services/agenda';
 import { loadBusiness } from '../../services/business';
@@ -78,20 +79,14 @@ export const workTools = [
       vatPercent: z.number().min(0).max(100).default(21),
     }),
     async run(ctx, i) {
-      const lines = i.items.map((x) => ({ ...x, total: round2(x.quantity * x.unitPrice) }));
-      const subtotal = round2(lines.reduce((a, x) => a + x.total, 0));
-      const discount = round2((subtotal * i.discountPercent) / 100);
-      const base = round2(subtotal - discount);
-      const vat = round2((base * i.vatPercent) / 100);
-      const known = i.items.every((x) => x.unitCost !== undefined);
-      const cost = round2(i.items.reduce((a, x) => a + x.quantity * (x.unitCost ?? 0), 0));
+      const { lines, discount, base, vat, total, margin } = quote(i);
       return {
-        summary: `${i.title}: ${money(round2(base + vat), ctx.currency)}`,
+        summary: `${i.title}: ${money(total, ctx.currency)}`,
         blocks: [
           { type: 'table', title: i.title, columns: [{ key: 'c', label: 'Concepto' }, { key: 'q', label: 'Cantidad', format: 'number' }, { key: 'u', label: 'Precio', format: 'money' }, { key: 't', label: 'Total', format: 'money' }], rows: lines.map((x) => ({ c: x.concept, q: x.quantity, u: x.unitPrice, t: x.total })) },
           { type: 'metrics', title: 'Totales', items: [
-            { label: 'Base imponible', value: base, format: 'money', note: discount ? `descuento de ${money(discount, ctx.currency)}` : undefined }, { label: `IVA (${i.vatPercent} %)`, value: vat, format: 'money' }, { label: 'Total', value: round2(base + vat), format: 'money' },
-            ...(known ? [{ label: 'Margen', value: round2(base - cost), format: 'money' as const, note: base ? percent((base - cost) / base) : undefined }] : []),
+            { label: 'Base imponible', value: base, format: 'money', note: discount ? `descuento de ${money(discount, ctx.currency)}` : undefined }, { label: `IVA (${i.vatPercent} %)`, value: vat, format: 'money' }, { label: 'Total', value: total, format: 'money' },
+            ...(margin === null ? [] : [{ label: 'Margen', value: margin, format: 'money' as const, note: base ? percent(margin / base) : undefined }]),
           ] },
         ],
       };
@@ -105,7 +100,7 @@ export const workTools = [
       const today = dayIn(new Date(), ctx.tz);
       const items = await loadAgenda(ctx, i.from, i.to < i.from ? i.from : i.to);
       const conflicts = findConflicts(items);
-      const blocks: Block[] = [{ type: 'list', title: `Agenda del ${formatDay(i.from, 'short')} al ${formatDay(i.to, 'short')}`, href: '/calendario', items: items.slice(0, 40).map((x) => ({ text: x.title, detail: [relativeDay(x.day, today), x.time, x.detail].filter(Boolean).join(' · '), tone: x.done ? 'muted' as const : undefined, href: x.href })) }];
+      const blocks: Block[] = [{ type: 'list', title: `Agenda del ${formatDay(i.from, 'short')} al ${formatDay(i.to, 'short')}`, href: '/calendario', items: items.slice(0, 40).map((x) => ({ text: x.title, detail: [relativeDay(x.day, today), x.time, x.detail].filter(Boolean).join(', '), tone: x.done ? 'muted' as const : undefined, href: x.href })) }];
       if (conflicts.length) blocks.unshift({ type: 'list', title: 'Solapamientos', href: '/calendario', items: conflicts.map(({ a, b }) => ({ text: `${a.title} y ${b.title}`, detail: `${formatDay(a.day, 'short')}, ${a.time} y ${b.time}`, tone: 'warn' as const })) });
       return { summary: `${plural(items.length, 'compromiso', 'compromisos')}${conflicts.length ? `, ${plural(conflicts.length, 'solapamiento', 'solapamientos')}` : ''}`, blocks };
     },

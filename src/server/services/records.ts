@@ -185,7 +185,7 @@ export async function refOptions(userId: string): Promise<Partial<Record<EntityK
     db.select({ id: t.milestones.id, title: t.milestones.title, version: t.milestones.version, parent: t.milestones.projectId })
       .from(t.milestones).where(eq(t.milestones.userId, userId)).orderBy(t.milestones.createdAt),
   ]);
-  return { accounts, projects, milestones: milestones.map((m) => ({ id: m.id, parent: m.parent, label: [m.version, m.title].filter(Boolean).join(' · ') })) };
+  return { accounts, projects, milestones: milestones.map((m) => ({ id: m.id, parent: m.parent, label: [m.version, m.title].filter(Boolean).join(', ') })) };
 }
 
 /** Búsqueda global en los campos de texto de cada entidad, sin distinguir tildes. */
