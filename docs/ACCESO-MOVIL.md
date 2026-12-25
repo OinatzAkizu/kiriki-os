@@ -60,25 +60,21 @@ El cortafuegos de Windows puede preguntar: acéptalo solo en redes privadas. Par
 
 # Análisis y comparación
 
-Hecho el 25 de diciembre de 2026 leyendo la configuración del ordenador, sin cambiar nada.
-
 ## Recomendación
 
 **Tailscale**, en casa y fuera. Es una red privada entre tus dispositivos: gratuita para uso personal, sin abrir puertos del router y con HTTPS. KIRIKI OS no queda publicado en internet: solo lo ven los dispositivos que tú añades.
 
 El acceso directo por Wi-Fi queda como alternativa opcional y desactivada, porque por esa vía el móvil no puede instalar la aplicación.
 
-## Cómo está hoy
+## Cómo escucha KIRIKI OS recién instalado
 
 | Elemento | Situación | Consecuencia |
 | --- | --- | --- |
 | KIRIKI OS | Escucha solo en el propio ordenador (`127.0.0.1:3000`) | Ningún otro dispositivo puede entrar. No hace falta cambiarlo para usar Tailscale |
 | Base de datos de KIRIKI | Sin puerto publicado | Correcto: solo la ve la aplicación |
 | Ollama | Escucha solo en el propio ordenador (`127.0.0.1:11434`) | Correcto: el móvil no habla con Ollama, habla con KIRIKI OS |
-| Dirección en la Wi-Fi | Asignada por el router, puede cambiar | Un código QR con esa dirección puede dejar de servir |
-| Perfil de la red Wi-Fi | «Pública» en Windows | Recomendable pasarla a «Privada» solo si es la de casa |
-| Suspensión del ordenador | Desactivada por inactividad | Bien. Cerrar la tapa puede suspenderlo igualmente |
-| Tailscale y Cloudflare | No instalados | Hay que instalar lo que elijas |
+
+Conviene que el ordenador no se suspenda por inactividad. Cerrar la tapa puede suspenderlo igualmente.
 
 ## Por qué la Wi-Fi directa no basta
 
