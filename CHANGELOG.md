@@ -1,5 +1,53 @@
 # Cambios
 
+## 0.1.2
+
+KIRIKI OS en el teléfono: la misma aplicación, instalable y con los datos al día en todos los dispositivos.
+
+### Antes de actualizar
+
+Haz una copia de la base de datos ([cómo](README.md#copias-de-seguridad)). Se añaden dos tablas y dos columnas; no se modifica ningún registro. La instalación sigue siendo accesible solo desde el propio equipo hasta que [configures el acceso](docs/ACCESO-MOVIL.md).
+
+### Nuevo
+
+- **Aplicación instalable** en Android, iOS y escritorio, con icono, pantalla de arranque y accesos directos.
+- **Sincronización**: lo que se guarda en un dispositivo aparece en los demás en unos segundos. Un encargo iniciado en el ordenador se sigue y se aprueba desde el teléfono.
+- **Registro rápido** de gastos, ingresos y operaciones, con lo que más usas a un toque.
+- **Pérdida de conexión**: la aplicación avisa, conserva lo escrito y repetir el envío no duplica el registro.
+- **Actualizaciones**: avisa de que hay una versión nueva y la aplica cuando tú quieras, sin perder lo que estabas escribiendo.
+- **Avisos** en el teléfono, opcionales: decisiones pendientes, informes y encargos largos. No llevan importes ni nombres.
+- **Configuración → Móvil y dispositivos**: código QR, instalación, avisos y sesiones abiertas, que se pueden cerrar a distancia.
+- **Próximos partidos** en Arbitraje, del más cercano al más lejano y con enlace al mapa.
+
+### Cambiado en el móvil
+
+- Las tablas pasan a ser listas agrupadas por fecha, con el importe a la derecha. Los filtros se abren con «Opciones».
+- Los formularios suben desde abajo. Los botones de aprobar y rechazar son más grandes.
+- En el asistente, Intro añade una línea y se envía con el botón.
+- Los gráficos de columnas se recorren con el dedo. «Registrar» también sube documentos.
+
+El escritorio no cambia, salvo la sección de próximos partidos y la nueva pestaña de configuración.
+
+### Seguridad
+
+- El teléfono guarda solo el programa. Las páginas y los datos no se copian a su caché.
+- Las direcciones de los avisos se guardan cifradas y solo se admiten los servicios de Google, Mozilla, Microsoft y Apple.
+- La base de datos y los modelos de IA siguen sin publicarse en la red.
+
+### Comprobado
+
+- Recorridos completos a 360, 390 y 430 px con dos dispositivos a la vez: entrar, instalar, preguntar a un agente, registrar una operación, ver el patrimonio, aprobar una acción, sincronizar, perder la conexión y actualizar.
+- Una actualización entre dos compilaciones distintas con la aplicación abierta.
+- Todo ello en un navegador Chromium que imita un teléfono y con una **IA simulada**.
+
+### Limitaciones conocidas
+
+- **Sin probar en teléfonos reales**: la instalación en Android y iPhone, la llegada de los avisos y el acceso por Tailscale.
+- Con el ordenador apagado no se puede consultar ni registrar nada. No hay modo sin conexión, para no dejar datos financieros en el teléfono.
+- Lo escrito sin enviar se conserva al recargar, no al cerrar la aplicación del todo.
+- No se pueden subir fotos: los documentos admitidos son TXT, MD, CSV, JSON y PDF.
+- Los accesos directos del icono no existen en iPhone.
+
 ## 0.1.1
 
 Versión de estabilidad: cálculos fiables, ejecuciones que no se duplican y una demostración aparte de tus datos.

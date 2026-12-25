@@ -8,15 +8,14 @@ import type { AgentKey } from '@/domain/modules';
 import { mergeLatest } from '@/domain/thread';
 import type { MessageView, Thread } from '@/server/services/conversations';
 import type { RunView } from '@/server/services/runs';
-import { api } from '../api';
+import { api, newId } from '../api';
+import { takeDraft, useDraft } from '../draft';
+import { CHANGED } from '../shell/connection';
 import { useShell } from '../shell/context';
 import { Button, IconButton } from '../ui/button';
 import { useToast } from '../ui/toast';
 import { RunCard } from './run';
 import { isActive } from './run-status';
-
-/** Identificador de envío. `crypto.randomUUID` no existe fuera de HTTPS o localhost; esto sí. */
-const newId = () => { const b = crypto.getRandomValues(new Uint8Array(16)); b[6] = (b[6]! & 15) | 64; b[8] = (b[8]! & 63) | 128; return [...b].map((x, i) => (i === 4 || i === 6 || i === 8 || i === 10 ? '-' : '') + x.toString(16).padStart(2, '0')).join(''); };
 
 /** Sigue una ejecución hasta que termina. */
 function useRunStream(id: string | null, onRun: (r: RunView) => void) {
@@ -90,6 +89,17 @@ export function Chat({ conversation, initial = [], more: startMore = false, agen
     // Si ha salido otra recarga después, esta respuesta ya es antigua.
     if (turn === asked.current) setThread((s) => mergeLatest(s, { messages: page.messages, more: page.more }));
   }, []);
+  // Lo que se escribe en otro dispositivo aparece aquí sin recargar.
+  useEffect(() => {
+    if (!id) return;
+    const on = () => { if (!busy) void reload(id).catch(() => {}); };
+    window.addEventListener(CHANGED, on);
+    return () => window.removeEventListener(CHANGED, on);
+  }, [id, busy, reload]);
+  const place = compact ? 'panel' : `chat:${id ?? 'nueva'}`;
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- el borrador solo existe en el navegador
+  useEffect(() => { const d = takeDraft<string>(place); if (d) setText(d); }, [place]);
+  useDraft(place, text.trim() && text !== draft ? text : null);
   const loadOlder = async () => {
     const top = messages[0];
     if (!id || !top || older) return;
@@ -159,7 +169,7 @@ export function Chat({ conversation, initial = [], more: startMore = false, agen
               {!aiReady && <Link href="/configuracion?vista=ia" className="mt-3 inline-flex h-8 items-center rounded-sm bg-action px-3 text-sm font-[510] text-on-action">Conectar un proveedor</Link>}
               {aiReady && <ul className="mt-4 divide-y divide-line border-y border-line">{(IDEAS[chosen] ?? []).map((x) => <li key={x}><button type="button" onClick={() => { setText(x); area.current?.focus(); }} className="block w-full py-2 text-left text-sm text-text-2 hover:text-text">{x}</button></li>)}</ul>}
               <h3 className="mt-5 text-sm">Consultas directas, sin IA</h3>
-              <div className="mt-2 flex flex-wrap gap-1.5">{current.queries.slice(0, compact ? 6 : 14).map((x) => <Button key={x.tool} size="sm" disabled={busy} onClick={() => void post({ tool: x.tool, input: {} })}>{x.label}</Button>)}</div>
+              <div className="mt-2 flex flex-wrap gap-1.5 max-md:-mx-4 max-md:flex-nowrap max-md:overflow-x-auto max-md:px-4 max-md:pb-1 max-md:[scrollbar-width:none]">{current.queries.slice(0, compact ? 6 : 14).map((x) => <Button key={x.tool} size="sm" disabled={busy} onClick={() => void post({ tool: x.tool, input: {} })}>{x.label}</Button>)}</div>
             </div>
           )}
           {more && <div className="flex justify-center"><Button size="sm" variant="ghost" busy={older} onClick={() => void loadOlder()}>Ver mensajes anteriores</Button></div>}
@@ -175,7 +185,7 @@ export function Chat({ conversation, initial = [], more: startMore = false, agen
         <form onSubmit={(e) => { e.preventDefault(); void send(); }} className="rounded-lg border border-line-strong bg-panel focus-within:border-info">
           {files.length > 0 && <ul className="flex flex-wrap gap-1.5 px-3 pt-2.5">{files.map((f) => <li key={f.id} className="inline-flex h-7 max-w-full items-center gap-1 rounded-sm bg-raised pr-1 pl-2 text-xs"><span className="truncate">{f.name}</span><button type="button" aria-label={`Quitar ${f.name}`} onClick={() => setFiles(files.filter((x) => x.id !== f.id))} className="grid size-5 place-items-center text-text-2 hover:text-text"><X size={12} aria-hidden /></button></li>)}</ul>}
           <textarea ref={area} value={text} onChange={(e) => setText(e.target.value)} rows={compact ? 2 : 3} aria-label="Mensaje" disabled={!aiReady} placeholder={aiReady ? `Escribe a ${current.name}` : 'Conecta un proveedor de IA para escribir'}
-            onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} className="block max-h-60 w-full resize-none bg-transparent px-3 pt-2.5 text-base outline-none disabled:cursor-not-allowed" />
+            onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !matchMedia('(pointer: coarse)').matches) { e.preventDefault(); void send(); } }} className="block max-h-60 w-full resize-none bg-transparent px-3 pt-2.5 text-base outline-none pointer-coarse:field-sizing-content pointer-coarse:max-h-40 pointer-coarse:min-h-11 pointer-coarse:text-lg disabled:cursor-not-allowed" />
           <div className="flex items-center gap-1 p-1.5">
             <input ref={picker} type="file" multiple hidden accept=".txt,.md,.csv,.json,.pdf" onChange={(e) => void upload(e.target.files)} />
             <IconButton label="Adjuntar documentos" side="top" disabled={!aiReady || uploading} onClick={() => picker.current?.click()}><Paperclip size={15} aria-hidden /></IconButton>
@@ -186,7 +196,7 @@ export function Chat({ conversation, initial = [], more: startMore = false, agen
             <button type="submit" aria-label="Enviar" disabled={!text.trim() || busy || !!live || !aiReady || uploading} className="ml-auto grid size-7 place-items-center rounded-sm bg-action text-on-action disabled:opacity-35 pointer-coarse:size-10"><ArrowUp size={16} aria-hidden /></button>
           </div>
         </form>
-        {!compact && aiReady && <p className="mt-1.5 text-center text-xs text-text-3">Intro envía, Mayús+Intro añade una línea. El texto lo escribe un modelo y puede equivocarse; las tablas y cifras salen de tus datos.</p>}
+        {!compact && aiReady && <p className="mt-1.5 text-center text-xs text-text-3"><span className="pointer-coarse:hidden">Intro envía, Mayús+Intro añade una línea. </span>El texto lo escribe un modelo y puede equivocarse; las tablas y cifras salen de tus datos.</p>}
       </div>
     </div>
   );

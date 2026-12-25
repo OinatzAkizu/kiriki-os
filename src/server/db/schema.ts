@@ -40,8 +40,27 @@ export const sessions = pgTable('sessions', {
   userAgent: text('user_agent'),
   /** Esta sesión está viendo el entorno de demostración. */
   demo: boolean().notNull().default(false),
+  /** Nombre público de la sesión: el identificador real no sale del servidor. */
+  ref: uuid().notNull().unique().defaultRandom(),
+  lastSeenAt: ts('last_seen_at').notNull().defaultNow(),
   createdAt: ts('created_at').notNull().defaultNow(),
 }, (t) => [index('sessions_user').on(t.userId)]);
+
+/** Avisos en un dispositivo. Van unidos a su sesión: al cerrarla dejan de llegar. */
+export const pushSubscriptions = pgTable('push_subscriptions', {
+  id: uuid().primaryKey().defaultRandom(),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  sessionId: text('session_id').notNull().unique().references(() => sessions.id, { onDelete: 'cascade' }),
+  /** Dirección y claves del navegador, cifradas: con ellas se podría escribir al dispositivo. */
+  payload: text().notNull(),
+  createdAt: ts('created_at').notNull().defaultNow(),
+}, (t) => [index('push_subscriptions_user').on(t.userId)]);
+
+/** Ajustes de la instalación que genera el propio servidor. */
+export const serverSettings = pgTable('server_settings', {
+  key: text().primaryKey(),
+  value: text().notNull(),
+});
 
 export const authAttempts = pgTable('auth_attempts', {
   id: uuid().primaryKey().defaultRandom(),

@@ -1,12 +1,13 @@
 'use client';
 import clsx from 'clsx';
-import { ArrowDown, ArrowUp, Download, Ellipsis, Pencil, Search, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Download, Ellipsis, Pencil, Search, SlidersHorizontal, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Tone } from '@/domain/blocks';
 import type { EntityKey } from '@/domain/entities';
 import { fold, plural, type ValueFormat } from '@/domain/format';
+import { dayIn, diffDays, formatDay, formatMonth, relativeDay, timeIn } from '@/domain/time';
 import { isNumeric, show } from '../format';
 import { Button, IconButton } from '../ui/button';
 import { Empty, Status, TONE_TEXT } from '../ui/display';
@@ -48,11 +49,12 @@ export function OpenFromUrl({ entity, rows }: { entity: EntityKey; rows: Openabl
 export function DataTable({ entity, columns, rows, filters = [], empty, label, searchable = true, sort: initialSort, toolbar }: {
   entity?: EntityKey; columns: Column[]; rows: TableRow[]; filters?: Filter[]; empty: ReactNode; label: string; searchable?: boolean; sort?: { key: string; desc: boolean }; toolbar?: ReactNode;
 }) {
-  const { currency, edit, remove, patch, today } = useRecords();
+  const { currency, edit, remove, patch, today, tz } = useRecords();
   const [q, setQ] = useState('');
   const [picked, setPicked] = useState<Record<string, string>>(() => Object.fromEntries(filters.flatMap((f) => (f.initial ? [[f.key, f.initial]] : []))));
   const [sort, setSort] = useState(initialSort ?? null);
   const [page, setPage] = useState(0);
+  const [options, setOptions] = useState(false);
   useOpenFromUrl(entity, rows);
 
   const visible = useMemo(() => {
@@ -90,19 +92,69 @@ export function DataTable({ entity, columns, rows, filters = [], empty, label, s
     return <><span className={clsx(tone && TONE_TEXT[tone])}>{o.href ? <Link href={o.href} onClick={(e) => e.stopPropagation()} className="hover:underline">{text}</Link> : text}</span>{o.sub && <span className="block truncate text-xs text-text-3">{o.sub}</span>}</>;
   };
 
+  // En el móvil no cabe una tabla: cada fila pasa a ser una línea con su dato principal a la derecha y el resto debajo.
+  const date = columns.find((c, i) => i > 0 && c.format === 'date' && !c.minor);
+  const asList = !!entity || !!date;
+  const figures = columns.filter((c, i) => i > 0 && !c.minor && isNumeric(c.format));
+  const value = figures.find((c) => c.format === 'money' || c.format === 'moneySigned') ?? figures.at(-1);
+  const extras = columns.filter((c, i) => i > 0 && !c.minor && c !== date && c !== value);
+  const grouped = date && sort?.key === date.key ? date : undefined;
+  const at = (r: TableRow, c: Column) => { const v = raw(r.cells[c.key]); if (typeof v !== 'string') return null; const full = v.length > 10; return { day: full ? dayIn(new Date(v), tz) : v, time: full ? timeIn(new Date(v), tz) : null }; };
+  const shownRows = visible.slice(current * PAGE, (current + 1) * PAGE);
+  // Con varias filas por día se agrupa por día; con pocas, por mes, para que no haya más títulos que datos.
+  const days = grouped ? shownRows.map((r) => at(r, grouped)?.day ?? '') : [];
+  const byDay = new Set(days).size * 1.7 <= days.length;
+  const active = Object.values(picked).filter(Boolean).length;
+  const tools = searchable || filters.length > 0 || !!toolbar || rows.length > 12;
+  const line = (r: TableRow) => {
+    const open = entity && r.record && !r.locked ? () => edit(entity, r.id, r.record!) : undefined;
+    const first = r.cells[columns[0]!.key];
+    const sub = first !== null && typeof first === 'object' ? first.sub : undefined;
+    const title = first !== null && typeof first === 'object' ? (first.text ?? show(first.v, columns[0]!.format, currency)) : show(first ?? null, columns[0]!.format, currency);
+    const when = date && at(r, date);
+    const under = [when && (grouped && byDay ? when.time : `${relativeDay(when.day, today)}${when.time ? `, ${when.time}` : ''}`), sub].filter(Boolean).join(', ');
+    const body = (
+      <>
+        <span className="min-w-0 flex-1">
+          <span className="line-clamp-2 text-base font-[510]">{title}</span>
+          {(under || extras.length > 0) && <span className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2.5 text-xs text-text-2">{under && <span className="min-w-0 truncate">{under}</span>}{extras.map((c) => { const x = r.cells[c.key]; return raw(x) === null ? null : <span key={c.key}>{(c.format === 'number' || c.format === 'money') && `${c.label} `}{render(c, x !== null && typeof x === 'object' ? { ...x, sub: undefined, href: undefined } : x)}</span>; })}</span>}
+        </span>
+        {value && <span className="num shrink-0 text-right text-base whitespace-nowrap">{render(value, r.cells[value.key])}</span>}
+      </>
+    );
+    const css = 'flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left';
+    return (
+      <li key={r.id} className={clsx(r.muted && 'text-text-3')}>
+        {r.href ? <Link href={r.href} className={css}>{body}</Link> : open ? <button type="button" onClick={open} className={css}>{body}</button> : <div className={css}>{body}</div>}
+        {entity && !!r.actions?.length && <div className="flex flex-wrap gap-2 px-4 pb-2.5">{r.actions.map((x) => <Button key={x.label} size="sm" onClick={() => void patch(entity, r.id, x.patch, x.done)}>{x.label}</Button>)}</div>}
+      </li>
+    );
+  };
+  const groups: { key: string; title: string | null; rows: TableRow[] }[] = [];
+  for (const r of shownRows) {
+    const day = grouped ? (at(r, grouped)?.day ?? '') : '';
+    const key = byDay ? day : day.slice(0, 7);
+    if (groups.at(-1)?.key !== key || !groups.length) groups.push({ key, title: !grouped ? null : !day ? 'Sin fecha' : byDay ? relativeDay(day, today) : formatMonth(key), rows: [] });
+    groups.at(-1)!.rows.push(r);
+  }
+
   return (
     <div>
-      {(searchable || filters.length > 0 || toolbar || rows.length > 12) && <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2.5">
-        {searchable && <div className="relative w-full sm:w-52"><Search size={14} aria-hidden className="absolute top-1/2 left-2.5 -translate-y-1/2 text-text-3" /><input type="search" value={q} onChange={(e) => { setQ(e.target.value); setPage(0); }} placeholder="Filtrar" aria-label={`Filtrar ${label}`} className="input pl-8" /></div>}
-        {filters.map((f) => <select key={f.key} aria-label={f.label} value={picked[f.key] ?? ''} onChange={(e) => { setPicked({ ...picked, [f.key]: e.target.value }); setPage(0); }} className="input !w-auto max-w-44"><option value="">{f.label}</option>{f.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>)}
-        {toolbar}
-        <span className="num ml-auto text-xs text-text-3">{visible.length === rows.length ? plural(rows.length, 'fila', 'filas') : `${visible.length} de ${rows.length}`}</span>
-        <IconButton label="Exportar a CSV" side="left" onClick={csv}><Download size={15} aria-hidden /></IconButton>
+      {tools && <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2.5">
+        {searchable && <div className="relative min-w-0 flex-1 sm:flex-none sm:w-52"><Search size={14} aria-hidden className="absolute top-1/2 left-2.5 -translate-y-1/2 text-text-3" /><input type="search" value={q} onChange={(e) => { setQ(e.target.value); setPage(0); }} placeholder="Filtrar" aria-label={`Filtrar ${label}`} className="input !pl-8" /></div>}
+        {searchable && <Button className="md:hidden" icon={<SlidersHorizontal size={14} aria-hidden />} aria-expanded={options} onClick={() => setOptions(!options)}>{active ? `Opciones (${active})` : 'Opciones'}</Button>}
+        <div className={clsx('flex basis-full flex-wrap items-center gap-2 md:contents', searchable && !options && 'max-md:hidden')}>
+          {filters.map((f) => <select key={f.key} aria-label={f.label} value={picked[f.key] ?? ''} onChange={(e) => { setPicked({ ...picked, [f.key]: e.target.value }); setPage(0); }} className="input max-md:flex-1 max-md:basis-[40%] md:!w-auto md:max-w-44"><option value="">{f.label}</option>{f.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>)}
+          {asList && searchable && <select aria-label="Ordenar por" value={sort ? `${sort.key}:${sort.desc ? 1 : 0}` : ''} onChange={(e) => { const [key, d] = e.target.value.split(':'); setSort(key ? { key, desc: d === '1' } : null); setPage(0); }} className="input flex-1 basis-[40%] md:hidden">{!sort && <option value="">Orden habitual</option>}{columns.filter((c) => !c.minor).flatMap((c) => (isNumeric(c.format) ? [[1, 'de mayor a menor'], [0, 'de menor a mayor']] : c.format === 'date' ? [[1, 'lo último primero'], [0, 'lo más antiguo primero']] : [[0, 'de la A a la Z']]).map(([d, l]) => <option key={`${c.key}${d}`} value={`${c.key}:${d}`}>{c.label}: {l}</option>))}</select>}
+          {toolbar}
+          <span className="num ml-auto text-xs text-text-3">{visible.length === rows.length ? plural(rows.length, 'fila', 'filas') : `${visible.length} de ${rows.length}`}</span>
+          <IconButton label="Exportar a CSV" side="left" onClick={csv}><Download size={15} aria-hidden /></IconButton>
+        </div>
       </div>}
       {visible.length === 0 ? (
         <Empty title="Ningún resultado con estos filtros" action={<Button onClick={() => { setQ(''); setPicked({}); }}>Quitar filtros</Button>} />
-      ) : (
-        <div className="relative overflow-x-auto">
+      ) : <>
+        <div className={clsx('relative overflow-x-auto', asList && 'max-md:hidden')}>
           <table className="w-full border-collapse text-sm" aria-label={label}>
             <thead>
               <tr className="border-b border-line text-left">
@@ -117,7 +169,7 @@ export function DataTable({ entity, columns, rows, filters = [], empty, label, s
               </tr>
             </thead>
             <tbody>
-              {visible.slice(current * PAGE, (current + 1) * PAGE).map((r) => {
+              {shownRows.map((r) => {
                 const open = entity && r.record && !r.locked ? () => edit(entity, r.id, r.record!) : undefined;
                 const items: MenuItem[] = [
                   ...(r.actions ?? []).map((a) => ({ label: a.label, onSelect: () => void patch(entity!, r.id, a.patch, a.done) })),
@@ -139,7 +191,8 @@ export function DataTable({ entity, columns, rows, filters = [], empty, label, s
             </tbody>
           </table>
         </div>
-      )}
+        {asList && <div aria-label={label} role="group" className="md:hidden">{groups.map((g, i) => <section key={`${g.key}${i}`} className="border-b border-line last:border-0">{g.title && <h3 className="bg-bg px-4 py-1.5 text-xs text-text-2 first-letter:uppercase">{g.title}{byDay && g.key && Math.abs(diffDays(today, g.key)) < 7 && <span className="font-normal text-text-3">, {formatDay(g.key, 'short')}</span>}</h3>}<ul className="divide-y divide-line">{g.rows.map(line)}</ul></section>)}</div>}
+      </>}
       {pages > 1 && visible.length > 0 && (
         <nav aria-label="Páginas" className="num flex items-center justify-end gap-2 border-t border-line px-4 py-2 text-xs text-text-2">
           <span>{current * PAGE + 1}–{Math.min(visible.length, (current + 1) * PAGE)} de {visible.length}</span>

@@ -35,7 +35,7 @@ const EXPORTED = {
 };
 
 /** Todo lo del usuario salvo la contraseña, las sesiones y las claves de IA. */
-export async function exportData({ demo: _d, ownerId: _o, ...user }: User): Promise<Record<string, unknown>> {
+export async function exportData({ demo: _d, ownerId: _o, sessionId: _x, ...user }: User): Promise<Record<string, unknown>> {
   const out: Record<string, unknown> = { formato: 'kiriki-os', version: 2, exportado: new Date().toISOString(), usuario: user };
   for (const [name, table] of Object.entries(EXPORTED)) {
     const rows = (await db.select().from(table as typeof t.accounts).where(eq((table as typeof t.accounts).userId, user.id))) as unknown as Record<string, unknown>[];

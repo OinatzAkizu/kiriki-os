@@ -9,6 +9,8 @@ const schema = z.object({
   KIRIKI_ALLOW_SIGNUPS: flag(false),
   KIRIKI_INLINE_WORKER: flag(true),
   KIRIKI_ALLOW_PRIVATE_AI_HOSTS: z.enum(['true', 'false', '']).optional(),
+  /** Dirección de contacto que exigen los servicios de avisos. No tiene por qué ser la tuya. */
+  KIRIKI_PUSH_CONTACT: z.string().optional(),
   NODE_ENV: z.string().default('development'),
 });
 

@@ -1,0 +1,8 @@
+# Acceso desde la wifi de casa. Desactivado por defecto: solo se aplica si lo pides así:
+#   docker compose -f docker-compose.yml -f docker-compose.red-local.yml up -d
+# Para volver a cerrarlo, arranca sin este archivo.
+# Publica únicamente la aplicación y solo en la dirección que indiques. La base de datos y la IA siguen sin salir del equipo.
+services:
+  app:
+    ports:
+      - '${KIRIKI_LAN_IP:?Define KIRIKI_LAN_IP en .env. La muestra node scripts/red-local.mjs}:3000:3000'

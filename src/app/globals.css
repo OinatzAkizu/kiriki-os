@@ -148,6 +148,14 @@ dialog.modal { position: fixed; inset: 0; margin: auto; width: min(440px, calc(1
 dialog.palette { position: fixed; inset: min(14vh, 120px) 0 auto; margin-inline: auto; width: min(600px, calc(100vw - 24px)); height: fit-content; }
 dialog.drawer { position: fixed; inset: 0 auto 0 0; height: 100dvh; width: 264px; }
 dialog.modal[open], dialog.palette[open] { animation: appear 120ms var(--ease); }
+/* En el móvil los paneles suben desde abajo: el título queda a la vista y los botones, junto al pulgar. */
+@media (max-width: 559px) {
+  dialog.sheet { inset: auto 0 0; width: 100vw; height: auto; max-height: calc(100dvh - 20px - env(safe-area-inset-top)); }
+  dialog.sheet > div { height: auto; max-height: inherit; border-radius: 14px 14px 0 0; }
+  dialog.sheet.tall, dialog.sheet.tall > div { height: calc(100dvh - 20px - env(safe-area-inset-top)); }
+  dialog.sheet[open] { animation-name: rise; }
+}
+@keyframes rise { from { transform: translateY(32px); opacity: 0; } }
 @keyframes slide { from { transform: translateX(24px); opacity: 0; } }
 @keyframes appear { from { transform: scale(0.985); opacity: 0; } }
 @keyframes pulse { 50% { opacity: 0.45; } }

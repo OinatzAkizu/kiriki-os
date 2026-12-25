@@ -7,6 +7,7 @@ import { ctxFor } from '../context';
 import { db, t } from '../db';
 import { AppError, notFound } from '../errors';
 import { logActivity, SYSTEM, type Ctx } from './activity';
+import { notify } from './push';
 import { nextRun } from './records';
 import { createReport } from './reports';
 
@@ -38,6 +39,7 @@ async function execute(ctx: Ctx, a: AutomationRow): Promise<{ reportId?: string;
     }
     const reportId = await createReport(ctx, a.reportType as ReportType, { automationId: a.id, dedupeKey });
     await release({ lastStatus: 'done', lastError: null });
+    if (ctx.actor.type === 'system') void notify(ctx.userId, 'reports', `/informes/${reportId}`);
     return { reportId };
   } catch (e) {
     if (!(e instanceof AppError)) console.error('[automatizaciones]', a.id, e);
@@ -59,15 +61,19 @@ export async function agentRunFinished(runId: string): Promise<void> {
   if (!run?.automationId || (ACTIVE as readonly string[]).includes(run.status)) return;
   const a = await db.query.automations.findFirst({ where: eq(t.automations.id, run.automationId) });
   const ctx = await ctxFor(run.userId, SYSTEM);
-  await db.transaction(async (tx) => {
+  const reportId = await db.transaction(async (tx) => {
+    let made: string | undefined;
     if (run.status === 'done') {
       const title = a?.name ?? 'Tarea de agente';
       const [r] = await tx.insert(t.reports).values({ userId: run.userId, type: 'agent', title, summary: run.output, blocks: [], automationId: run.automationId, runId })
         .onConflictDoNothing({ target: t.reports.runId }).returning({ id: t.reports.id });
       if (r) await logActivity(ctx, { action: 'create', entity: 'reports', entityId: r.id, summary: title }, tx);
+      made = r?.id;
     }
     if (a) await tx.update(t.automations).set({ lastStatus: run.status === 'done' ? 'done' : 'failed', lastError: run.status === 'done' ? null : (run.error ?? 'Se canceló.') }).where(eq(t.automations.id, a.id));
+    return made;
   });
+  if (reportId) void notify(run.userId, 'reports', `/informes/${reportId}`);
 }
 
 /** Reserva la automatización. Mientras está reservada nadie más puede lanzarla. */

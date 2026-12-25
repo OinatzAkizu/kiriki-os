@@ -91,6 +91,18 @@ Misma distinción, sin mezclar: permisos, por confirmar, recuerdos propuestos, y
 
 La barra inferior tiene cinco destinos: Inicio, Bandeja, Registrar, Asistente y Agenda. «Registrar» es el único relleno, en el centro, porque es lo que más se hace con el teléfono. Una acción que ya está en ella no se repite en la cabecera. Las notas largas de una sección pasan debajo de su título en lugar de recortarlo.
 
+No es el escritorio encogido. Por debajo de 768 px:
+
+- **Registrar** abre una hoja con Gasto, Ingreso y Operación en grande y lo demás en lista. El registro rápido pide lo mínimo: importe primero, a 34 px, y lo habitual en fichas de un toque. Ganada o perdida se elige con un botón porque el teclado numérico no tiene signo menos. «Todos los campos» lleva al formulario completo sin perder lo escrito.
+- **Tablas**: cada fila es una línea con el nombre, el importe a la derecha y el resto debajo. Se agrupan por día si hay varias filas por día, y por mes si no. Búsqueda a la vista; filtros, orden y exportación, en «Opciones». Una cifra secundaria lleva delante el nombre de su columna.
+- **Hojas**: por debajo de 560 px suben desde abajo, con las acciones junto al pulgar.
+- **Cabecera**: la acción principal se queda en su icono. Solo una, para que no haya dos iguales.
+- **Zonas táctiles**: 40 px como mínimo y 44 px en aprobar, rechazar y guardar.
+
+### Estado de la conexión
+
+Una banda fina bajo la barra superior, solo cuando hace falta: ámbar sin conexión, neutra con versión nueva. Ninguna tapa el contenido ni interrumpe lo que se está escribiendo.
+
 ### Demostración
 
 Banda de color `wash` bajo la barra superior, en todas las pantallas, con la salida a la vista. No es un aviso que se cierra: mientras se ven datos inventados, se dice.
@@ -148,4 +160,4 @@ Donde Steep contradecía el encargo, con su tipografía serif y su papel cálido
 
 ## Comprobado
 
-Las pruebas de `tests/e2e` recorren todas las secciones a 390, 768, 1280, 1440 y 1920 px y fallan si algo se desborda o hay errores en consola. Otra recorre los botones y comprueba que cada uno hace algo.
+Las pruebas de `tests/e2e` recorren todas las secciones a 360, 390, 430, 768, 1280, 1440 y 1920 px y fallan si algo se desborda o hay errores en consola. Otra recorre los botones y comprueba que cada uno hace algo.

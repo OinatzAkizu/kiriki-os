@@ -105,6 +105,13 @@ Se define en `src/server/agents/tools` con nombre, descripción, esquema de argu
 
 Un ciclo cada 15 segundos recupera ejecuciones interrumpidas y lanza automatizaciones pendientes. Varias copias pueden funcionar a la vez: `for update skip locked` evita que dos ejecuten lo mismo. Las horas siguen la zona horaria del usuario, con cambios de hora incluidos.
 
+## Varios dispositivos
+
+- **Pulso**: cada pantalla visible pregunta a `/api/pulse` cada 4 segundos. La respuesta es la compilación en marcha y una huella de los datos, nunca los datos. Si la huella cambia, la página se vuelve a pedir; si falla dos veces, no hay conexión; si cambia la compilación, hay versión nueva. Una sola petición para las tres cosas, sin mantener conexiones abiertas que un móvil corta al apagar la pantalla.
+- **Envíos repetibles**: el cliente propone el identificador del registro en `Idempotency-Key`. Repetir el mismo envío devuelve el que ya existe.
+- **Trabajador de servicio**: `src/server/service-worker.ts`, servido en `/sw.js` con el nombre de la compilación. La versión nueva espera a que la persona la acepte.
+- **Avisos**: `src/server/services/push.ts`. Una suscripción por sesión; al cerrar la sesión desaparece.
+
 ## Decisiones
 
 - **Fechas e importes**: los días son fechas sin hora, en la zona del usuario. Los importes se guardan como decimales exactos.

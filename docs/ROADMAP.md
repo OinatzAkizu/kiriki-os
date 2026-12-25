@@ -1,6 +1,15 @@
 # Roadmap
 
-## V0.1.1 Estabilidad (esta versión)
+## V0.1.2 Móvil y acceso remoto (esta versión)
+
+- Aplicación instalable, registro rápido, pantallas adaptadas al teléfono, sincronización, avisos y gestión de dispositivos.
+- Acceso privado con Tailscale. Instrucciones y comparación en [ACCESO-MOVIL.md](ACCESO-MOVIL.md).
+
+Pendiente de validar: instalación y avisos en teléfonos reales, y el acceso por Tailscale en el equipo.
+
+Ideas que han quedado fuera: fotos de recibos y registro sin conexión con envío posterior.
+
+## V0.1.1 Estabilidad
 
 - **Finanzas**: movimientos previstos y realizados, fijos enlazados con su pago, saldo inicial sin dobles cómputos y previsión día a día.
 - **Trading**: capital y límite de riesgo guardados al abrir cada operación. Aportaciones, retiradas, bonos y resultados por separado.
@@ -64,7 +73,7 @@ Cada integración entrará como herramienta con su riesgo y su permiso.
 ## V0.4 Proactividad
 
 - Memoria semántica con vectores.
-- Notificaciones fuera de la aplicación.
+- Avisos por correo.
 - Sugerencias que aprenden de lo que se acepta o descarta.
 
 ## V1.0 Comercial

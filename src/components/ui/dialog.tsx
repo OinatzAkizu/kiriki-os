@@ -5,7 +5,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Button, IconButton } from './button';
 
 /** <dialog> nativo: atrapa el foco, cierra con Escape y devuelve el foco al salir. */
-export function Overlay({ kind, open, onClose, label, labelledBy, children }: { kind: 'sheet' | 'modal' | 'palette' | 'drawer'; open: boolean; onClose: () => void; label?: string; labelledBy?: string; children: ReactNode }) {
+export function Overlay({ kind, open, onClose, label, labelledBy, tall, children }: { kind: 'sheet' | 'modal' | 'palette' | 'drawer'; /** En el móvil ocupa todo el alto disponible */ tall?: boolean; open: boolean; onClose: () => void; label?: string; labelledBy?: string; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const d = ref.current;
@@ -23,7 +23,7 @@ export function Overlay({ kind, open, onClose, label, labelledBy, children }: { 
   }, [open]);
   if (!open) return null;
   return (
-    <dialog ref={ref} className={`overlay ${kind}`} aria-label={label} aria-labelledby={labelledBy}
+    <dialog ref={ref} className={clsx('overlay', kind, tall && 'tall')} aria-label={label} aria-labelledby={labelledBy}
       onCancel={(e) => { e.preventDefault(); onClose(); }} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className={clsx('flex h-full flex-col overflow-hidden bg-panel shadow-lift', kind === 'modal' && 'max-h-[calc(100dvh-32px)] rounded-lg', kind === 'palette' && 'rounded-lg')}>{open && children}</div>
     </dialog>
@@ -39,7 +39,7 @@ export function Sheet({ open, onClose, title, children, footer }: { open: boolea
         <IconButton label="Cerrar" side="left" onClick={onClose}><X size={16} aria-hidden /></IconButton>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
-      {footer && <footer className="flex shrink-0 flex-wrap items-center gap-2 border-t border-line px-5 py-3">{footer}</footer>}
+      {footer && <footer className="flex shrink-0 flex-wrap items-center gap-2 border-t border-line px-5 py-3 max-sm:pb-[max(12px,env(safe-area-inset-bottom))]">{footer}</footer>}
     </Overlay>
   );
 }

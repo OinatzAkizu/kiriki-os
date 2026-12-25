@@ -11,6 +11,7 @@ import { db, nested, t, type Tx } from '../db';
 import { AppError, notFound } from '../errors';
 import { logActivity, type Ctx } from '../services/activity';
 import { memoriesFor, memoryLine } from '../services/memory';
+import { notify } from '../services/push';
 import { fieldErrors } from '../validation';
 import { agentConfig, agentConfigs, DELEGATE, getTool, permissionFor, toolsOf, type AgentConfig } from './registry';
 import type { PendingCall, RunState, StepResult } from './state';
@@ -364,6 +365,7 @@ async function settle(run: RunRow, state: RunState, agent: AgentConfig, ctx: Too
       }).returning({ id: t.approvals.id });
       return a!.id;
     });
+    void notify(run.userId, 'approvals');
     return;
   }
   if (step.status !== 'running') await patch({ status: 'running', error: null, finishedAt: null });
@@ -447,6 +449,8 @@ async function finish(run: RunRow, status: 'done' | 'failed', v: { output?: stri
   });
   if (!children) return;
   for (const id of children) live.get(id)?.abort();
+  // Lo que se ha visto terminar en pantalla no necesita aviso; lo que ha tardado, sí.
+  if (!run.parentRunId && !run.automationId && Date.now() - run.createdAt.getTime() > 60_000) void notify(run.userId, 'runs', run.conversationId ? `/asistente/${run.conversationId}` : `/ejecuciones/${run.id}`);
   await afterEnd(run);
 }
 

@@ -134,7 +134,7 @@ export function ColumnChart({ groups, series, format, currency, label, height = 
       legend={series.length > 1 && <div className="flex gap-3">{series.map((s, i) => <span key={s} className="flex items-center gap-1.5 text-xs text-text-2"><span aria-hidden className="size-2 rounded-[2px]" style={{ background: `var(--series-${i + 1})` }} />{s}</span>)}</div>}>
       <div ref={ref} className="relative" style={{ height }}>
         {w > 0 && (
-          <svg width={w} height={height} role="img" aria-label={label} className="block" onPointerLeave={() => setHover(null)}>
+          <svg width={w} height={height} role="img" aria-label={label} className="block touch-pan-y" onPointerLeave={() => setHover(null)} onPointerMove={(e) => { const i = Math.floor((e.clientX - e.currentTarget.getBoundingClientRect().left - left) / slot); setHover(i >= 0 && i < groups.length ? i : null); }}>
             {tk.map((v) => <g key={v}><line x1={left} x2={w - 8} y1={Y(v)} y2={Y(v)} stroke={v === 0 ? 'var(--line-strong)' : 'var(--line)'} /><text x={left - 8} y={Y(v) + 4} textAnchor="end" fontSize="11" fill="var(--text-3)" className="num">{axis(v, format, currency)}</text></g>)}
             {groups.map((g, i) => {
               const x0 = left + slot * i + (slot - bw * series.length - 2 * (series.length - 1)) / 2;

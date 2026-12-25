@@ -185,13 +185,19 @@ export async function getRecord(ctx: Pick<Ctx, 'userId'>, key: EntityKey, id: st
   return row as unknown as Row;
 }
 
-/** `tx` permite que quien llama guarde algo más en la misma transacción (el motor de agentes, su recibo). */
-export async function createRecord(ctx: Ctx, key: EntityKey, raw: unknown, base: Tx = db): Promise<Row> {
+/**
+ * `id` lo propone el navegador: si la conexión se corta antes de recibir la respuesta, repetir el envío no duplica el registro.
+ * `tx` permite que quien llama guarde algo más en la misma transacción (el motor de agentes, su recibo).
+ */
+export async function createRecord(ctx: Ctx, key: EntityKey, raw: unknown, base: Tx = db, id?: string): Promise<Row> {
+  if (id && (await exists(ctx, key, id))) return getRecord(ctx, key, id);
   const values = derive(ctx, key, await parse(ctx, key, raw, 'create'));
   const table = tableOf(key);
   return base.transaction(async (tx) => {
     await complete(tx, ctx, key, values);
-    const [row] = await tx.insert(table).values({ ...values, userId: ctx.userId } as never).returning();
+    const [row] = await tx.insert(table).values({ ...values, ...(id ? { id } : {}), userId: ctx.userId } as never).onConflictDoNothing({ target: table.id }).returning();
+    // El mismo envío ha llegado dos veces a la vez: vale el primero.
+    if (!row) return getRecord(ctx, key, id!);
     const r = row as unknown as Row;
     await afterWrite(tx, ctx, key, r, true);
     await logActivity(ctx, { action: 'create', entity: key, entityId: r.id, summary: titleOf(key, r) }, tx);

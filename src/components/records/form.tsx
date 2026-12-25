@@ -3,7 +3,8 @@ import { Trash2, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useId, useRef, useState, type ReactNode } from 'react';
 import { ENTITIES, type EntityKey, type Field } from '@/domain/entities';
-import { api, ApiError } from '../api';
+import { api, ApiError, useAttempt } from '../api';
+import { useDraft } from '../draft';
 import { Button, IconButton } from '../ui/button';
 import { ConfirmDialog, Sheet } from '../ui/dialog';
 import { ErrorNote } from '../ui/display';
@@ -83,7 +84,7 @@ function Control({ name, f, id, value, set, values, error }: { name: string; f: 
   }
 }
 
-export function RecordSheet({ entity, id, values: initial, onClose, onDelete }: { entity: EntityKey; id?: string; values: Values; onClose: () => void; onDelete: (title: string) => void }) {
+export function RecordSheet({ entity, id, values: initial, draft, onClose, onDelete }: { entity: EntityKey; id?: string; values: Values; draft?: Values; onClose: () => void; onDelete: (title: string) => void }) {
   const def = ENTITIES[entity];
   const { today, refs } = useRecords();
   const router = useRouter();
@@ -98,13 +99,15 @@ export function RecordSheet({ entity, id, values: initial, onClose, onDelete }: 
       const only = f.type === 'ref' && f.required && refs[f.entity]?.length === 1 ? refs[f.entity]![0]!.id : null;
       v[n] = initial[n] !== undefined ? initial[n] : id ? null : (d ?? only);
     }
-    return v;
+    return { ...v, ...draft };
   });
+  const attempt = useAttempt();
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [failure, setFailure] = useState('');
   const [busy, setBusy] = useState(false);
-  const [dirty, setDirty] = useState(false);
+  const [dirty, setDirty] = useState(!!draft);
   const [leaving, setLeaving] = useState(false);
+  useDraft('registro', dirty ? { entity, id, values: initial, draft: values } : null);
   const shown = Object.entries(def.fields).filter(([, f]) => !f.showIf || f.showIf.in.includes(values[f.showIf.field] as string));
   const close = () => (dirty ? setLeaving(true) : onClose());
 
@@ -124,7 +127,7 @@ export function RecordSheet({ entity, id, values: initial, onClose, onDelete }: 
     setBusy(true);
     setFailure('');
     try {
-      await api(id ? `/api/records/${entity}/${id}` : `/api/records/${entity}`, id ? 'PATCH' : 'POST', out);
+      await api(id ? `/api/records/${entity}/${id}` : `/api/records/${entity}`, id ? 'PATCH' : 'POST', out, id ? undefined : attempt(out));
       toast(id ? 'Cambios guardados.' : 'Guardado.');
       onClose();
       router.refresh();

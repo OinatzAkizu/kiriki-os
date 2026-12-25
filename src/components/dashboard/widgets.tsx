@@ -1,6 +1,7 @@
 'use client';
 import clsx from 'clsx';
 import { ArrowDown, ArrowUp, SlidersHorizontal, X } from 'lucide-react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import type { Insight } from '@/domain/insights';
@@ -37,18 +38,18 @@ export function InsightList({ insights, max = 5, empty = 'Nada que atender ahora
     <>
       <ul className="divide-y divide-line">
         {(all ? list : list.slice(0, max)).map((i) => (
-          <li key={i.key} className="group flex items-start gap-2.5 py-2.5">
+          <li key={i.key} className="group relative flex items-start gap-2.5 py-2.5">
             <span title={KIND[i.severity]} className={clsx('mt-[7px] size-1.5 shrink-0 rounded-full', DOT[i.severity])}><span className="sr-only">{KIND[i.severity]}</span></span>
             <div className="min-w-0 flex-1">
-              <p className="text-sm font-[510]">{i.title}</p><p className="text-xs text-text-2">{i.detail}</p>
-              <div className="mt-1.5 flex flex-wrap gap-1.5">
+              <p className="text-sm font-[510]">{i.acts?.length ? i.title : <><Link href={i.href} className="after:absolute after:inset-0 md:hidden">{i.title}</Link><span className="max-md:hidden">{i.title}</span></>}</p><p className="text-xs text-text-2">{i.detail}</p>
+              <div className={clsx('mt-1.5 flex flex-wrap gap-1.5', !i.acts?.length && 'max-md:hidden')}>
                 {i.acts?.map((a) => a.kind === 'patch'
                   ? <Button key={a.label} size="sm" busy={busy === `${i.key}${a.label}`} disabled={!!busy} onClick={async () => { setBusy(`${i.key}${a.label}`); await patch(a.entity, a.id, a.values, a.done); setBusy(null); }}>{a.label}</Button>
                   : <Button key={a.label} size="sm" onClick={() => create(a.entity, a.defaults)}>{a.label}</Button>)}
                 <LinkButton href={i.href} size="sm" variant={i.acts?.length ? 'ghost' : 'secondary'}>{i.action}</LinkButton>
               </div>
             </div>
-            {!i.locked && <IconButton label={i.decision ? 'Descartar pregunta' : 'Descartar aviso'} side="left" className="opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100" onClick={() => { setGone([...gone, i.key]); void run(() => api('/api/alerts/dismiss', 'POST', { key: i.key })); }}><X size={14} aria-hidden /></IconButton>}
+            {!i.locked && <IconButton label={i.decision ? 'Descartar pregunta' : 'Descartar aviso'} side="left" className="z-10 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100" onClick={() => { setGone([...gone, i.key]); void run(() => api('/api/alerts/dismiss', 'POST', { key: i.key })); }}><X size={14} aria-hidden /></IconButton>}
           </li>
         ))}
       </ul>

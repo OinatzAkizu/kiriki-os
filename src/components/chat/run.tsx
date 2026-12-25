@@ -40,7 +40,7 @@ export function ApprovalCard({ a, onDone }: { a: ApprovalView; onDone?: () => vo
       <h3 className="text-sm">{agentName(a.agentKey)} quiere: {a.label.toLowerCase()}</h3>
       <p className="mt-1 text-sm break-words whitespace-pre-line text-text-2">{a.summary}</p>
       <p className="mt-1 text-xs text-text-3">{a.reason}</p>
-      <div className="mt-3 flex gap-2"><Button variant="primary" size="sm" busy={busy} onClick={() => decide(true)}>Aprobar</Button><Button size="sm" disabled={busy} onClick={() => decide(false)}>Rechazar</Button></div>
+      <div className="mt-3 flex gap-2"><Button variant="primary" size="sm" busy={busy} className="max-sm:!h-11 max-sm:flex-1 max-sm:!text-sm" onClick={() => decide(true)}>Aprobar</Button><Button size="sm" disabled={busy} className="max-sm:!h-11 max-sm:flex-1 max-sm:!text-sm" onClick={() => decide(false)}>Rechazar</Button></div>
     </section>
   );
 }

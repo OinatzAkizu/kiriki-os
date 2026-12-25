@@ -1,21 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
+import { connectAi, post, signUp, watch } from './ayudas';
 
-let n = 0;
-/** Cada prueba usa su propia cuenta: así comprueban también la separación de datos. */
-async function signUp(page: Page) {
-  await page.goto('/registro');
-  await page.getByLabel('Nombre').fill('Prueba');
-  await page.getByLabel('Correo').fill(`p${Date.now()}-${process.pid}-${(n += 1)}@example.com`);
-  await page.getByLabel('Contraseña').fill('una-clave-larga-1');
-  await page.getByRole('button', { name: 'Crear cuenta' }).click();
-  await expect(page.getByRole('heading', { name: /empecemos por tus datos/ })).toBeVisible();
-}
-const post = async (page: Page, path: string, data: unknown) => {
-  const r = await page.request.post(path, { data, headers: { origin: 'http://localhost:3100' } });
-  expect(r.ok(), `${path}: ${await r.text()}`).toBe(true);
-  return (await r.json()) as Record<string, string>;
-};
-const connectAi = (page: Page) => post(page, '/api/providers', { kind: 'openai_compatible', label: 'IA de prueba', baseUrl: 'http://127.0.0.1:4010/v1', model: 'modelo-de-prueba', isDefault: true });
 const say = async (page: Page, text: string) => { await page.getByRole('textbox', { name: 'Mensaje' }).fill(text); await page.keyboard.press('Enter'); };
 
 test('sin sesión no se ve nada y la contraseña incorrecta se rechaza', async ({ page }) => {
@@ -237,10 +222,10 @@ test('móvil: registrar un gasto desde la barra inferior', async ({ page }) => {
   await page.goto('/');
   const bar = page.getByRole('navigation', { name: 'Accesos rápidos' });
   await bar.getByRole('button', { name: 'Registrar' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Nuevo movimiento' }).click();
-  await page.getByRole('dialog').getByLabel(/Importe/).fill('12,50');
-  await page.getByRole('dialog').getByLabel(/Categoría/).fill('Comida');
-  await page.getByRole('dialog').getByRole('button', { name: /Guardar|Crear/ }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Gasto' }).click();
+  await page.getByRole('dialog').getByLabel('Importe').fill('12,50');
+  await page.getByRole('dialog').getByRole('textbox', { name: 'Categoría' }).fill('Comida');
+  await page.getByRole('dialog').getByRole('button', { name: 'Guardar gasto' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByText('87,50 €').first()).toBeVisible();
   await bar.getByRole('link', { name: /Bandeja/ }).click();
@@ -274,14 +259,7 @@ test('exportar y eliminar la cuenta', async ({ page }) => {
   await expect(page).toHaveURL(/entrar/);
 });
 
-const SECTIONS = ['/', '/bandeja', '/asistente', '/agentes', '/finanzas', '/finanzas?vista=movimientos', '/finanzas?vista=inversiones', '/finanzas?vista=prevision', '/trading', '/trading?vista=analisis', '/trading?vista=plan', '/arbitraje', '/arbitraje?vista=cobros', '/arbitraje?vista=analisis', '/proyectos', '/proyectos?vista=tareas', '/negocios', '/calendario', '/objetivos', '/objetivos?vista=habitos', '/automatizaciones', '/memoria', '/documentos', '/actividad', '/configuracion'];
-const watch = (page: Page) => {
-  const errors: string[] = [];
-  page.on('pageerror', (e) => errors.push(`${page.url()} ${e.message}`));
-  page.on('console', (m) => { if (m.type() === 'error') errors.push(`${page.url()} ${m.text().slice(0, 300)}`); });
-  return errors;
-};
-
+const SECTIONS = ['/', '/bandeja', '/asistente', '/agentes', '/finanzas', '/finanzas?vista=movimientos', '/finanzas?vista=inversiones', '/finanzas?vista=prevision', '/trading', '/trading?vista=analisis', '/trading?vista=plan', '/arbitraje', '/arbitraje?vista=cobros', '/arbitraje?vista=analisis', '/proyectos', '/proyectos?vista=tareas', '/negocios', '/calendario', '/objetivos', '/objetivos?vista=habitos', '/automatizaciones', '/memoria', '/documentos', '/actividad', '/configuracion', '/configuracion?vista=movil'];
 test('todas las secciones cargan sin datos y con un solo registro de cada tipo', async ({ page }) => {
   test.setTimeout(60_000);
   const errors = watch(page);
@@ -326,7 +304,8 @@ Array.from({ length: PARTS }, (_, n) => SECTIONS.filter((_s, i) => i % PARTS ===
       const state = () => page.evaluate(() => `${location.href}|${document.querySelectorAll('dialog[open]').length}|${document.activeElement?.tagName}|${document.body.innerHTML.length}|${document.body.innerHTML}`);
       const before = await state();
       let requests = 0;
-      const count = () => { requests += 1; };
+      // El pulso sale solo cada pocos segundos: no prueba que el botón haga algo.
+      const count = (r: { url: () => string }) => { if (!r.url().endsWith('/api/pulse')) requests += 1; };
       page.on('request', count);
       await target.click();
       await expect.poll(async () => requests > 0 || (await state()) !== before, { timeout: 2000 }).toBe(true).catch(() => dead.push(`${path}: ${b.name}`));
@@ -339,7 +318,7 @@ Array.from({ length: PARTS }, (_, n) => SECTIONS.filter((_s, i) => i % PARTS ===
   expect(pressed).toBeGreaterThan(0);
 }));
 
-for (const width of [390, 768, 1280, 1440, 1920]) {
+for (const width of [360, 390, 430, 768, 1280, 1440, 1920]) {
   test(`ninguna sección se desborda a ${width} px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await signUp(page);

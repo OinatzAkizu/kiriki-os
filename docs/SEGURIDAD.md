@@ -9,6 +9,16 @@
 - Las peticiones que cambian datos deben venir de la propia aplicación.
 - Política de contenido con un código por página: solo se ejecutan los scripts de la aplicación.
 
+## Teléfono y acceso remoto
+
+- KIRIKI OS escucha solo en el propio equipo. Tailscale lo alcanza desde dentro, sin abrir puertos, y solo para tus dispositivos. La contraseña se sigue pidiendo.
+- El trabajador de servicio guarda código, tipografías e iconos. No intercepta la API y nunca guarda páginas: sin conexión enseña una pantalla sin datos. Una prueba revisa lo que queda en la caché.
+- Lo escrito y no enviado se guarda en la memoria de la pestaña, para sobrevivir a una recarga. Se borra al enviarlo, al descartarlo, al cerrar sesión y al cerrar la aplicación.
+- Los avisos llevan un texto fijo, sin importes ni nombres. Sus direcciones se cifran, y solo se admiten las de los servicios de los navegadores: así una cuenta no puede usar el servidor para llamar a otros sitios.
+- Las claves con las que se firman los avisos las crea el servidor y se guardan cifradas.
+- Cerrar la sesión de un dispositivo a distancia retira también sus avisos.
+- El acceso directo por wifi está desactivado. Va sin cifrar: quien esté en la misma red podría leer la contraseña.
+
 ## Separación entre usuarios
 
 Cada consulta filtra por el usuario de la sesión, y antes de enlazar un registro con otro el servidor comprueba que ambos son del mismo dueño. Las pruebas intentan leer, editar, borrar y enlazar datos ajenos. Esta separación depende del código: PostgreSQL aún no la impone por su cuenta con políticas por fila, que están en el roadmap como segunda barrera.

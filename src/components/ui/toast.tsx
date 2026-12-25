@@ -18,7 +18,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <Ctx.Provider value={show}>
       {children}
-      <div aria-live="polite" className="pointer-events-none fixed right-4 bottom-4 z-50 flex w-[min(360px,calc(100vw-32px))] flex-col gap-2">
+      <div aria-live="polite" className="pointer-events-none fixed right-4 bottom-4 z-50 max-md:bottom-[calc(68px+env(safe-area-inset-bottom))] flex w-[min(360px,calc(100vw-32px))] flex-col gap-2">
         {items.map((i) => (
           <div key={i.id} role={i.error ? 'alert' : 'status'} className="pointer-events-auto flex items-start gap-2 rounded-md bg-raised py-2 pr-1 pl-3 text-sm shadow-lift">
             {i.error ? <CircleAlert size={16} className="mt-1 shrink-0 text-neg" aria-hidden /> : <Check size={16} className="mt-1 shrink-0 text-pos" aria-hidden />}

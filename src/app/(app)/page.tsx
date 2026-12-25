@@ -162,7 +162,7 @@ export default async function Home() {
           <div className="mt-auto space-y-2 pt-2"><AskBox /><p className="text-xs text-text-3">Resumen calculado con tus datos, sin IA.{d.report && <> Último informe: <Link href={`/informes/${d.report.id}`} className="underline underline-offset-2 hover:text-text">{d.report.title}</Link>.</>}</p></div>
         </Section>
         <Section title="Acciones rápidas" action={<CustomizeHome home={home} />} className="lg:col-span-4">
-          <ul className="grid grid-cols-2 gap-2 pt-1">{QUICK.map((k) => <li key={k} className="grid"><QuickCreate entity={k} /></li>)}</ul>
+          <ul className="flex gap-2 pt-1 max-lg:-mx-4 max-lg:overflow-x-auto max-lg:px-4 max-lg:pb-1 max-lg:[scrollbar-width:none] lg:grid lg:grid-cols-2">{QUICK.map((k) => <li key={k} className="shrink-0 lg:grid"><QuickCreate entity={k} /></li>)}</ul>
         </Section>
         {layoutHome(home ?? DEFAULT_HOME).map(({ key, span }) => { const Block = BLOCKS[key]; return <Block key={key} d={d} cur={cur} tz={tz} now={now} className={SPAN[span] ?? 'lg:col-span-12'} />; })}
       </div>

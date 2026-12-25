@@ -1,20 +1,24 @@
 'use client';
 import { useRouter } from 'next/navigation';
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ENTITIES, type EntityKey } from '@/domain/entities';
 import { api, ApiError } from '../api';
+import { takeDraft } from '../draft';
 import { ConfirmDialog } from '../ui/dialog';
 import { useToast } from '../ui/toast';
 import { RecordSheet } from './form';
+import { QuickSheet, type QuickKind, type QuickState } from './quick';
 
 export type RefOptions = Partial<Record<EntityKey, { id: string; label: string; parent?: string; kind?: string }[]>>;
 export interface AppData { today: string; currency: string; tz: string; refs: RefOptions }
 type Values = Record<string, unknown>;
-interface Open { entity: EntityKey; id?: string; values: Values }
+interface Open { entity: EntityKey; id?: string; values: Values; /** Lo que ya se había escrito encima */ draft?: Values }
 
 interface Api extends AppData {
   edit: (entity: EntityKey, id: string, values: Values) => void;
   create: (entity: EntityKey, defaults?: Values) => void;
+  /** Registro en pocos toques. En el móvil, `create` también lo usa para movimientos y operaciones. */
+  quick: (kind: QuickKind) => void;
   remove: (entity: EntityKey, id: string, title: string) => void;
   patch: (entity: EntityKey, id: string, values: Values, done: string) => Promise<void>;
 }
@@ -26,7 +30,17 @@ export function RecordsProvider({ data, children }: { data: AppData; children: R
   const router = useRouter();
   const toast = useToast();
   const [open, setOpen] = useState<Open | null>(null);
+  const [fast, setFast] = useState<QuickState | null>(null);
   const [doomed, setDoomed] = useState<{ entity: EntityKey; id: string; title: string } | null>(null);
+
+  // Tras una recarga se vuelve a abrir lo que se estaba escribiendo.
+  useEffect(() => {
+    const record = takeDraft<Open>('registro');
+    const quick = takeDraft<QuickState>('rapido');
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- solo existe en el navegador: no puede salir del servidor
+    if (record) setOpen(record); else if (quick) setFast(quick); else return;
+    toast('Hemos recuperado lo que estabas escribiendo.');
+  }, [toast]);
 
   const patch = useCallback(async (entity: EntityKey, id: string, values: Values, done: string) => {
     try {
@@ -42,7 +56,11 @@ export function RecordsProvider({ data, children }: { data: AppData; children: R
   const value = useMemo<Api>(() => ({
     ...data, patch,
     edit: (entity, id, values) => setOpen({ entity, id, values }),
-    create: (entity, defaults = {}) => setOpen({ entity, values: defaults }),
+    create: (entity, defaults) => {
+      const short = !defaults && (entity === 'transactions' || entity === 'trades') && window.matchMedia('(max-width: 767px)').matches;
+      if (short) setFast({ kind: entity === 'trades' ? 'trade' : 'expense', v: {}, on: {} }); else setOpen({ entity, values: defaults ?? {} });
+    },
+    quick: (kind) => setFast({ kind, v: {}, on: {} }),
     remove: (entity, id, title) => setDoomed({ entity, id, title }),
   }), [data, patch]);
 
@@ -50,6 +68,7 @@ export function RecordsProvider({ data, children }: { data: AppData; children: R
     <Ctx.Provider value={value}>
       {children}
       {open && <RecordSheet key={`${open.entity}${open.id}`} {...open} onClose={() => setOpen(null)} onDelete={(title) => setDoomed({ entity: open.entity, id: open.id!, title })} />}
+      {fast && <QuickSheet key={fast.kind} start={fast} onClose={() => setFast(null)} onFull={(entity, values) => { setFast(null); setOpen({ entity, values }); }} />}
       <ConfirmDialog open={!!doomed} title={`Eliminar ${doomed ? ENTITIES[doomed.entity].one : ''}`} confirm="Eliminar" onClose={() => setDoomed(null)}
         onConfirm={async () => {
           try {

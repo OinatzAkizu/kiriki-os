@@ -11,6 +11,11 @@ export interface ShellData {
   /** Cosas que esperan una respuesta: la cifra de la bandeja. */
   pending: number;
   demo: boolean;
+  /** Compilación con la que se ha pintado esta página y huella de los datos que contiene. */
+  build: string;
+  mark: string;
+  /** Tipos de documento que se pueden subir. */
+  accept: string;
 }
 interface ShellApi extends ShellData { module: ModuleKey; panel: boolean; togglePanel: () => void; openPalette: () => void; theme: string; setTheme: (t: string) => void }
 export const ShellCtx = createContext<ShellApi | null>(null);

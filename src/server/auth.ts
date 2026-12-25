@@ -18,6 +18,8 @@ export interface User {
   /** Titular de la cuenta. Coincide con `id` salvo en la demostración. */
   ownerId: string;
   demo: boolean;
+  /** Huella de la sesión desde la que se pide. */
+  sessionId: string;
 }
 
 const COOKIE = 'kiriki_session';
@@ -133,7 +135,7 @@ export const currentUser = cache(async (): Promise<User | null> => {
     .leftJoin(env, and(eq(env.demoOf, t.users.id), eq(t.sessions.demo, true)))
     .where(and(eq(t.sessions.id, sha256(token)), gt(t.sessions.expiresAt, new Date())));
   if (!row) return null;
-  const base = { ...row.owner, ownerId: row.owner.id, demo: false };
+  const base = { ...row.owner, ownerId: row.owner.id, demo: false, sessionId: sha256(token) };
   // En la demostración todo se lee y se escribe como el otro propietario; solo la identidad visible es la tuya.
   return row.env?.id && row.env.preferences?.demoReady ? { ...base, id: row.env.id, preferences: row.env.preferences, demo: true } : base;
 });

@@ -25,6 +25,7 @@ services:
       KIRIKI_ENCRYPTION_KEY: ${KIRIKI_ENCRYPTION_KEY:?Genera una con openssl rand -base64 32}
       KIRIKI_ALLOW_SIGNUPS: ${KIRIKI_ALLOW_SIGNUPS:-false}
       KIRIKI_ALLOW_PRIVATE_AI_HOSTS: ${KIRIKI_ALLOW_PRIVATE_AI_HOSTS:-}
+      KIRIKI_PUSH_CONTACT: ${KIRIKI_PUSH_CONTACT:-}
     ports:
       - '127.0.0.1:3000:3000'
     extra_hosts:

@@ -11,3 +11,5 @@ test-results
 coverage
 .DS_Store
 *.log
+# Copias de la base de datos: contienen todos tus datos.
+*.dump

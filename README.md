@@ -2,7 +2,7 @@
 
 Sistema operativo personal con agentes de IA. Reúne finanzas, trading, arbitraje, proyectos, negocios y productividad en una sola base de datos, y un coordinador, KIRIKI, que consulta esos datos y reparte el trabajo entre especialistas.
 
-Versión actual: **0.1.1**. Qué cambia y qué limitaciones tiene: [CHANGELOG.md](CHANGELOG.md). Qué viene después: [docs/ROADMAP.md](docs/ROADMAP.md).
+Versión actual: **0.1.2**. Qué cambia y qué limitaciones tiene: [CHANGELOG.md](CHANGELOG.md). Qué viene después: [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## La forma más rápida
 
@@ -12,6 +12,10 @@ Solo necesitas [Docker Desktop](https://www.docker.com/products/docker-desktop/)
 - **macOS y Linux**: `./iniciar.sh`
 
 La primera vez crea las claves en `.env`, prepara la base de datos y tarda unos minutos. **Guarda ese archivo**: contiene la contraseña de la base de datos y la clave de cifrado. Para parar, `docker compose down`; tus datos se conservan. No uses `docker compose down -v`: los borra.
+
+## En el teléfono
+
+Es la misma aplicación, con tus mismos datos. Se instala desde el navegador, sin tiendas, y el ordenador tiene que estar encendido. Pasos: [docs/ACCESO-MOVIL.md](docs/ACCESO-MOVIL.md).
 
 ## Instalarlo sin Docker: qué necesitas
 
@@ -63,16 +67,16 @@ Con Docker, desde la carpeta del proyecto. Sirve igual en Windows, macOS y Linux
 
 ```bash
 docker compose exec db pg_dump -U kiriki -Fc -f /tmp/kiriki.dump kiriki
-docker compose cp db:/tmp/kiriki.dump ./kiriki.dump
+docker compose cp db:/tmp/kiriki.dump ../kiriki.dump
 ```
 
-Guarda ese archivo y una copia de `.env` fuera del equipo. El archivo contiene todos tus datos sin cifrar.
+La copia queda junto a la carpeta del proyecto, no dentro. Guárdala con una copia de `.env` fuera del equipo. El archivo contiene todos tus datos sin cifrar.
 
 Para restaurarla. **Sustituye todo lo que haya ahora**:
 
 ```bash
 docker compose stop app
-docker compose cp ./kiriki.dump db:/tmp/kiriki.dump
+docker compose cp ../kiriki.dump db:/tmp/kiriki.dump
 docker compose exec db dropdb -U kiriki --if-exists kiriki
 docker compose exec db createdb -U kiriki kiriki
 docker compose exec db pg_restore -U kiriki -d kiriki --exit-on-error /tmp/kiriki.dump
@@ -127,7 +131,7 @@ La aplicación queda en <http://localhost:3000>, solo accesible desde el propio 
 
 La imagen sirve en cualquier plataforma que ejecute contenedores y ofrezca PostgreSQL. Ten en cuenta:
 
-- Ponlo detrás de un proxy con **HTTPS** que envíe `X-Forwarded-Proto` y `X-Forwarded-Host`. Con ello la cookie de sesión se marca como segura.
+- Ponlo detrás de un proxy con **HTTPS** que envíe `X-Forwarded-Proto` y `X-Forwarded-Host`. Con ello la cookie de sesión se marca como segura y se puede instalar en el teléfono.
 - Las automatizaciones necesitan un proceso encendido. Si la plataforma duerme el servidor web, pon `KIRIKI_INLINE_WORKER=false` y deja `npm run worker` en otro proceso. Ese proceso se ejecuta desde el código del repositorio, no desde la imagen.
 - Haz [copias](#copias-de-seguridad) de PostgreSQL. Todo está ahí, documentos incluidos.
 - Guarda `KIRIKI_ENCRYPTION_KEY`. Si la pierdes, tendrás que volver a introducir las claves de IA.
@@ -154,5 +158,6 @@ Las pruebas con agentes hablan con un servidor de IA simulado que solo existe en
 - [DESIGN.md](DESIGN.md): sistema de diseño
 - [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md): capas, datos y motor de agentes
 - [docs/SEGURIDAD.md](docs/SEGURIDAD.md): medidas y límites
+- [docs/ACCESO-MOVIL.md](docs/ACCESO-MOVIL.md): instalarlo en el teléfono y acceso desde fuera
 - [docs/ROADMAP.md](docs/ROADMAP.md): qué hay y qué falta
 - [docs/V0.2.md](docs/V0.2.md): diseño de la próxima versión

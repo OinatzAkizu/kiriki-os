@@ -1,3 +1,5 @@
+import { MapPin } from 'lucide-react';
+import Link from 'next/link';
 import { ColumnChart, LineChart } from '@/components/charts/charts';
 import { NewButton } from '@/components/records/buttons';
 import { DataTable, type TableRow } from '@/components/records/table';
@@ -9,7 +11,7 @@ import { MATCH_STATUS } from '@/domain/entities';
 import { money, number, plural } from '@/domain/format';
 import { expectedPayment } from '@/domain/finance';
 import { inPeriod, monthsOf, periodOf } from '@/domain/period';
-import { dayIn, formatDateTime, formatMonth, relativeDay } from '@/domain/time';
+import { dayIn, formatDateTime, formatDay, formatMonth, relativeDay, timeIn } from '@/domain/time';
 import { requireUser } from '@/server/auth';
 import { ctxOf } from '@/server/context';
 import { readPeriod } from '@/server/period';
@@ -49,6 +51,16 @@ export default async function Refereeing({ searchParams }: { searchParams: Searc
     <Page title="Arbitraje" tabs={TABS} view={view} base="/arbitraje" actions={<>{view !== 'cobros' && d.matches.length > 0 && <PeriodFilter value={period.key} />}<NewButton entity="matches" /></>}>
       {!d.matches.length ? <Sheetlike><Empty title="Sin designaciones" action={<NewButton entity="matches" />}>Apunta tu próximo partido: aparecerá en el calendario, avisará de solapamientos y, al cobrarlo, sumará en Finanzas.</Empty></Sheetlike> : <>
         {view === 'partidos' && <>
+          {d.upcoming.length > 0 && <Sheetlike><Section title="Próximos partidos" note={d.upcoming.length > 4 ? `Los 4 primeros de ${d.upcoming.length}` : undefined}><ul className="divide-y divide-line lg:grid lg:grid-cols-2 lg:gap-x-8 lg:divide-y-0">{d.upcoming.slice(0, 4).map((m) => {
+            const day = dayIn(m.startsAt, tz);
+            return (
+              <li key={m.id} className="flex items-center gap-3 py-2.5">
+                <div className="w-17 shrink-0"><p className="num text-lg leading-6 font-[560]">{timeIn(m.startsAt, tz)}</p><p className="text-xs text-text-2">{relativeDay(day, today)}</p></div>
+                <Link href={`/arbitraje?abrir=${m.id}`} className="min-w-0 flex-1 hover:text-mark"><span className="line-clamp-2 text-base font-[510]">{matchName(m)}</span><span className="block truncate text-xs text-text-2">{[relativeDay(day, today) !== formatDay(day, 'short') && formatDay(day, 'short'), m.role, m.venue].filter(Boolean).join(', ')}</span></Link>
+                {m.venue && <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(m.venue)}`} target="_blank" rel="noreferrer" aria-label={`Cómo llegar a ${m.venue}, en Google Maps`} className="grid size-10 shrink-0 place-items-center rounded-sm border border-line-strong/60 text-text-2 hover:bg-raised hover:text-text"><MapPin size={16} aria-hidden /></a>}
+              </li>
+            );
+          })}</ul></Section></Sheetlike>}
           <Sheetlike><Figures items={[
             { label: 'Próximo partido', value: d.upcoming[0] ? relativeDay(dayIn(d.upcoming[0].startsAt, tz), today) : 'Ninguno', note: d.upcoming[0] ? `${matchName(d.upcoming[0])}, ${formatDateTime(d.upcoming[0].startsAt, tz)}` : undefined },
             { label: 'Partidos arbitrados', value: s.count, note: s.km ? `${number(s.km, 0)} km de desplazamiento` : undefined }, { label: 'Cobrado', value: money(s.collected, cur), note: 'Ya está en Finanzas' }, { label: 'Pendiente de cobro', value: money(d.pending, cur), note: plural(d.unpaid.length, 'partido', 'partidos'), href: '/arbitraje?vista=cobros' },
