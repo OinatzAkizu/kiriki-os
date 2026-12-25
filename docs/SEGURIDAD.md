@@ -13,6 +13,8 @@
 
 Cada consulta filtra por el usuario de la sesión, y antes de enlazar un registro con otro el servidor comprueba que ambos son del mismo dueño. Las pruebas intentan leer, editar, borrar y enlazar datos ajenos. Esta separación depende del código: PostgreSQL aún no la impone por su cuenta con políticas por fila, que están en el roadmap como segunda barrera.
 
+La demostración usa esta misma separación: es otro propietario. Desde ella no se puede exportar, cambiar la contraseña, tocar los modelos de IA ni borrar la cuenta.
+
 ## Claves de IA
 
 Se cifran con AES-256-GCM y se atan a su dueño. La API nunca las devuelve: la interfaz solo sabe si hay una guardada. No salen en la exportación.
@@ -28,7 +30,8 @@ La dirección de un proveedor se comprueba para que no apunte a la red interna d
 | Sensible | Eliminar un registro | Preguntar o denegar, nunca permitir |
 
 - El permiso se comprueba en el código, no en las instrucciones del modelo.
-- La aprobación guarda la acción exacta. Se ejecuta esa, no una nueva.
+- La aprobación guarda la acción exacta. Se ejecuta esa, no una nueva, y una sola vez aunque el servidor se caiga a mitad.
+- Cancelar una ejecución anula los permisos que tuviera pendientes.
 - **No existen** herramientas para pagar, operar en bolsa, enviar mensajes ni navegar por internet. Ningún permiso las activa.
 - Todo queda registrado: herramienta, argumentos, resultado, error y autor.
 
@@ -49,6 +52,8 @@ La segunda es la que protege de verdad. La primera ayuda, pero ningún modelo es
 
 ## Límites conocidos
 
+- La copia de seguridad es un archivo sin cifrar con todos los datos. Guárdalo en un sitio protegido.
+- La prueba de capacidades mide si un modelo resiste un engaño sencillo. Superarla no garantiza que resista todos: la protección es la aprobación.
 - No hay verificación en dos pasos, ni recuperación de contraseña por correo.
 - Quien conozca un correo puede bloquear su acceso 15 minutos fallando a propósito.
 - Los documentos y registros no se cifran dentro de la base de datos. Cifra el disco del servidor.

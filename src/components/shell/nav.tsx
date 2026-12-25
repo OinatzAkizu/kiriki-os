@@ -1,5 +1,5 @@
 import {
-  BookOpenText, Bot, BrainCircuit, BriefcaseBusiness, CalendarDays, CandlestickChart, FolderKanban, History, LayoutDashboard, MessageSquareText, Settings2, Target, Timer, Wallet, type LucideIcon,
+  BookOpenText, Bot, BrainCircuit, BriefcaseBusiness, CalendarDays, CandlestickChart, FolderKanban, History, Inbox, LayoutDashboard, MessageSquareText, Settings2, Target, Timer, Wallet, type LucideIcon,
 } from 'lucide-react';
 import type { ModuleKey } from '@/domain/modules';
 
@@ -11,18 +11,18 @@ const Whistle = ({ size = 16, ...p }: { size?: number | string; className?: stri
 );
 
 export const ICONS: Record<ModuleKey, LucideIcon | typeof Whistle> = {
-  home: LayoutDashboard, assistant: MessageSquareText, agents: Bot, finance: Wallet, trading: CandlestickChart, refereeing: Whistle, projects: FolderKanban, business: BriefcaseBusiness,
+  home: LayoutDashboard, assistant: MessageSquareText, inbox: Inbox, agents: Bot, finance: Wallet, trading: CandlestickChart, refereeing: Whistle, projects: FolderKanban, business: BriefcaseBusiness,
   calendar: CalendarDays, goals: Target, automations: Timer, memory: BrainCircuit, documents: BookOpenText, activity: History, settings: Settings2,
 };
 export const GROUPS: { label?: string; items: ModuleKey[] }[] = [
-  { items: ['home', 'assistant', 'agents'] },
+  { items: ['home', 'inbox', 'assistant', 'agents'] },
   { label: 'Áreas', items: ['finance', 'trading', 'refereeing', 'projects', 'business'] },
   { label: 'Planificación', items: ['calendar', 'goals', 'automations'] },
   { label: 'Registro', items: ['memory', 'documents', 'activity'] },
 ];
 /** Segunda tecla del atajo G + letra. */
 export const GO: Partial<Record<ModuleKey, string>> = {
-  home: 'o', assistant: 'a', agents: 'g', finance: 'f', trading: 't', refereeing: 'r', projects: 'p', business: 'n', calendar: 'c', goals: 'b', automations: 'u', memory: 'm', documents: 'd', activity: 'h', settings: 's',
+  home: 'o', inbox: 'i', assistant: 'a', agents: 'g', finance: 'f', trading: 't', refereeing: 'r', projects: 'p', business: 'n', calendar: 'c', goals: 'b', automations: 'u', memory: 'm', documents: 'd', activity: 'h', settings: 's',
 };
 
 /** Cresta de gallo: tres barras de distinta altura sobre su base. */

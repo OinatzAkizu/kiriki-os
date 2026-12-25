@@ -17,6 +17,8 @@ type Common = {
   /** Solo se muestra si otro campo tiene uno de estos valores. */
   showIf?: { field: string; in: readonly (string | boolean)[] };
   default?: string | number | boolean | string[] | 'today';
+  /** Registra algo que ya ha ocurrido: no admite una fecha futura. */
+  past?: string;
 };
 export type Field = Common & (
   | { type: 'text'; max?: number; suggest?: readonly string[] }
@@ -45,12 +47,14 @@ export interface EntityDef {
 }
 
 export type EntityKey =
-  | 'accounts' | 'transactions' | 'recurring' | 'holdings' | 'trades' | 'benchmarks' | 'matches' | 'projects'
+  | 'accounts' | 'transactions' | 'recurring' | 'holdings' | 'trades' | 'capital' | 'riskRules' | 'benchmarks' | 'matches' | 'projects'
   | 'milestones' | 'tasks' | 'opportunities' | 'events' | 'goals' | 'habits' | 'memories' | 'automations';
 
 export const ACCOUNT_KINDS = { bank: 'Cuenta bancaria', cash: 'Efectivo', savings: 'Ahorro', broker: 'Bróker', crypto: 'Exchange de cripto', credit: 'Tarjeta de crédito', loan: 'Préstamo' } as const;
 export const TRANSACTION_KINDS = { expense: 'Gasto', income: 'Ingreso', transfer: 'Traspaso entre cuentas', investment: 'Compra de inversión', divestment: 'Venta de inversión' } as const;
 export const CATEGORIES = ['Vivienda', 'Suministros', 'Alimentación', 'Transporte', 'Restaurantes', 'Ocio', 'Salud', 'Deporte', 'Ropa', 'Formación', 'Suscripciones', 'Impuestos', 'Seguros', 'Regalos', 'Nómina', 'Autónomo', 'Inversión', 'Otros'] as const;
+export const TRANSACTION_STATUS = { posted: 'Realizado', planned: 'Previsto' } as const;
+export const CAPITAL_KINDS = { opening: 'Capital propio inicial', deposit: 'Depósito', withdrawal: 'Retirada', bonus: 'Bono recibido', bonus_removed: 'Bono retirado' } as const;
 export const HOLDING_KINDS = { stock: 'Acciones', etf: 'ETF', fund: 'Fondo', crypto: 'Criptomoneda', metal: 'Metal precioso', other: 'Otro' } as const;
 export const INSTRUMENTS = { index: 'Índice', forex: 'Divisa', stock: 'Acción', crypto: 'Cripto', commodity: 'Materia prima', future: 'Futuro', option: 'Opción' } as const;
 export const DIRECTIONS = { long: 'Largo', short: 'Corto' } as const;
@@ -82,9 +86,8 @@ export const GOAL_STATUS = { active: 'Activo', achieved: 'Conseguido', dropped: 
 export const MEMORY_KINDS = { long: 'Largo plazo', short: 'Corto plazo', fact: 'Dato estructurado' } as const;
 export const MEMORY_CATEGORIES = { profile: 'Datos personales', preference: 'Preferencia', goal: 'Objetivo', decision: 'Decisión', project: 'Proyecto', finance: 'Finanzas', health: 'Hábitos y salud', other: 'Otros' } as const;
 
-const DEMO_HELP = {
-  ledger: 'Al indicar fecha de cobro y cuenta, el ingreso aparece en Finanzas sin volver a apuntarlo.',
-};
+const LEDGER_HELP = 'Al indicar fecha de cobro y cuenta, el ingreso aparece en Finanzas sin volver a apuntarlo.';
+const PAID = 'Aún no ha llegado ese día. Si todavía no lo has cobrado, usa el cobro previsto.';
 const notes: Field = { type: 'textarea', label: 'Notas', wide: true };
 
 export const ENTITIES: Record<EntityKey, EntityDef> = {
@@ -94,7 +97,7 @@ export const ENTITIES: Record<EntityKey, EntityDef> = {
       name: { type: 'text', label: 'Nombre', required: true, wide: true },
       kind: { type: 'select', label: 'Tipo', options: ACCOUNT_KINDS, required: true, default: 'bank' },
       openingBalance: { type: 'number', unit: 'money', label: 'Saldo inicial', required: true, default: 0, help: 'En negativo si es una deuda.' },
-      openingDate: { type: 'date', label: 'Fecha del saldo inicial', required: true, default: 'today' },
+      openingDate: { type: 'date', label: 'Fecha del saldo inicial', required: true, default: 'today', help: 'El saldo al empezar ese día. Los movimientos anteriores quedan en el historial, pero no lo cambian.' },
       archived: { type: 'boolean', label: 'Archivada', default: false },
     },
   },
@@ -103,13 +106,17 @@ export const ENTITIES: Record<EntityKey, EntityDef> = {
     fields: {
       kind: { type: 'select', label: 'Tipo', options: TRANSACTION_KINDS, required: true, default: 'expense' },
       amount: { type: 'number', unit: 'money', label: 'Importe', required: true, min: 0.01, help: 'Siempre en positivo.' },
-      date: { type: 'date', label: 'Fecha', required: true, default: 'today' },
+      date: { type: 'date', label: 'Fecha', required: true, default: 'today', help: 'Con una fecha futura se guarda como previsto.' },
+      status: { type: 'select', label: 'Estado', options: TRANSACTION_STATUS, required: true, default: 'posted', help: 'Un movimiento previsto no cambia el saldo: entra en la previsión hasta que lo confirmas.' },
       accountId: { type: 'ref', entity: 'accounts', label: 'Cuenta', required: true },
       toAccountId: { type: 'ref', entity: 'accounts', label: 'Cuenta de destino', showIf: { field: 'kind', in: ['transfer'] } },
       category: { type: 'text', label: 'Categoría', required: true, suggest: CATEGORIES, max: 60 },
       description: { type: 'text', label: 'Concepto', wide: true },
+      recurringId: { type: 'ref', entity: 'recurring', label: 'Fijo mensual que liquida', help: 'Solo así se da por pagado o cobrado ese fijo.', showIf: { field: 'kind', in: ['expense', 'income'] } },
+      extraordinary: { type: 'boolean', label: 'Extraordinario: no cuenta como gasto habitual', default: false, showIf: { field: 'kind', in: ['expense', 'income'] } },
     },
     check: (v) => {
+      if (v.recurringId && v.extraordinary) return ['extraordinary', 'Un fijo mensual no es extraordinario. Deja solo una de las dos opciones.'];
       if (v.kind !== 'transfer') return null;
       if (!v.toAccountId) return ['toAccountId', 'Elige la cuenta que recibe el dinero.'];
       return v.toAccountId === v.accountId ? ['toAccountId', 'Tiene que ser distinta de la cuenta de origen.'] : null;
@@ -122,9 +129,12 @@ export const ENTITIES: Record<EntityKey, EntityDef> = {
       kind: { type: 'select', label: 'Tipo', options: { expense: 'Gasto', income: 'Ingreso' }, required: true, default: 'expense' },
       amount: { type: 'number', unit: 'money', label: 'Importe al mes', required: true, min: 0.01 },
       category: { type: 'text', label: 'Categoría', required: true, suggest: CATEGORIES, max: 60 },
-      dayOfMonth: { type: 'number', integer: true, label: 'Día del mes', required: true, min: 1, max: 31, default: 1 },
+      dayOfMonth: { type: 'number', integer: true, label: 'Día del mes', required: true, min: 1, max: 31, default: 1, help: 'A partir del 29 se usa el último día de los meses cortos.' },
+      startDate: { type: 'date', label: 'Desde', required: true, default: 'today', help: 'No se espera ningún pago ni cobro anterior.' },
+      endDate: { type: 'date', label: 'Hasta' },
       active: { type: 'boolean', label: 'Activo', default: true },
     },
+    check: (v) => (v.endDate && String(v.endDate) < String(v.startDate) ? ['endDate', 'Tiene que ser posterior al inicio.'] : null),
   },
   holdings: {
     one: 'activo', many: 'activos', newLabel: 'Nuevo activo', href: '/finanzas?vista=inversiones', titleField: 'name',
@@ -134,7 +144,7 @@ export const ENTITIES: Record<EntityKey, EntityDef> = {
       kind: { type: 'select', label: 'Clase', options: HOLDING_KINDS, required: true, default: 'etf' },
       quantity: { type: 'number', label: 'Cantidad', required: true, min: 0 },
       unitPrice: { type: 'number', label: 'Precio por unidad', required: true, min: 0, help: 'En la divisa de tu cuenta.' },
-      priceDate: { type: 'date', label: 'Fecha del precio', required: true, default: 'today' },
+      priceDate: { type: 'date', label: 'Fecha del precio', required: true, default: 'today', past: 'Es la fecha de un precio conocido: no puede ser futura.' },
       costTotal: { type: 'number', unit: 'money', label: 'Coste total de compra', min: 0 },
     },
   },
@@ -155,6 +165,8 @@ export const ENTITIES: Record<EntityKey, EntityDef> = {
       stopPrice: { type: 'number', label: 'Stop', min: 0 },
       exitPrice: { type: 'number', label: 'Precio de salida', min: 0 },
       accountId: { type: 'ref', entity: 'accounts', label: 'Cuenta vinculada', help: 'Opcional: apunta el resultado neto en Finanzas.' },
+      capitalAtOpen: { type: 'number', unit: 'money', label: 'Capital al abrir', min: 0.01, help: 'Vacío: se toma de tu historial de capital en la fecha de apertura.' },
+      riskLimitAtOpen: { type: 'number', unit: 'money', label: 'Límite de riesgo al abrir', min: 0.01, help: 'Vacío: se calcula con la regla vigente ese día.' },
       followedPlan: { type: 'boolean', label: 'Seguí el plan', default: true },
       mistakes: { type: 'tags', label: 'Errores de ejecución', suggest: MISTAKES, wide: true },
       notes,
@@ -163,6 +175,23 @@ export const ENTITIES: Record<EntityKey, EntityDef> = {
       if (v.closedAt && (v.pnl === null || v.pnl === undefined)) return ['pnl', 'Indica el resultado de la operación cerrada.'];
       if (v.closedAt instanceof Date && v.openedAt instanceof Date && v.closedAt < v.openedAt) return ['closedAt', 'El cierre no puede ser anterior a la apertura.'];
       return null;
+    },
+  },
+  capital: {
+    one: 'movimiento de capital', many: 'movimientos de capital', newLabel: 'Nuevo movimiento de capital', href: '/trading?vista=plan', titleField: 'kind',
+    fields: {
+      kind: { type: 'select', label: 'Tipo', options: CAPITAL_KINDS, required: true, default: 'deposit', wide: true, help: 'El resultado de tus operaciones se suma solo. Los bonos se llevan aparte y no cuentan para el límite de riesgo.' },
+      amount: { type: 'number', unit: 'money', label: 'Importe', required: true, min: 0.01, help: 'Siempre en positivo.' },
+      at: { type: 'datetime', label: 'Fecha y hora', required: true, default: 'today', past: 'Apunta el movimiento cuando se haya hecho.' },
+      notes,
+    },
+  },
+  riskRules: {
+    one: 'regla de riesgo', many: 'reglas de riesgo', newLabel: 'Nueva regla de riesgo', href: '/trading?vista=plan', titleField: 'maxRiskPercent',
+    fields: {
+      maxRiskPercent: { type: 'number', unit: 'percent', label: 'Riesgo máximo por operación', required: true, min: 0.01, max: 100, help: 'Sobre tu capital propio más resultados, sin bonos.' },
+      since: { type: 'datetime', label: 'Vigente desde', required: true, default: 'today', help: 'Se aplica a las operaciones abiertas a partir de ese momento.' },
+      notes,
     },
   },
   benchmarks: {
@@ -189,7 +218,8 @@ export const ENTITIES: Record<EntityKey, EntityDef> = {
       fee: { type: 'number', unit: 'money', label: 'Derechos de arbitraje', min: 0, default: 0 },
       travelAmount: { type: 'number', unit: 'money', label: 'Desplazamiento', min: 0, default: 0 },
       travelKm: { type: 'number', unit: 'km', label: 'Kilómetros', min: 0, max: 99999 },
-      paidAt: { type: 'date', label: 'Fecha de cobro', help: DEMO_HELP.ledger },
+      paymentDueOn: { type: 'date', label: 'Cobro previsto', help: 'Vacío: 30 días después del partido.' },
+      paidAt: { type: 'date', label: 'Fecha de cobro', help: LEDGER_HELP, past: PAID },
       accountId: { type: 'ref', entity: 'accounts', label: 'Cobrado en', required: false },
       selfRating: { type: 'number', label: 'Mi valoración (0–10)', min: 0, max: 10, step: 0.5, showIf: { field: 'status', in: ['done'] } },
       assessorRating: { type: 'number', label: 'Nota del informador (0–10)', min: 0, max: 10, step: 0.1, showIf: { field: 'status', in: ['done'] } },
@@ -253,7 +283,7 @@ export const ENTITIES: Record<EntityKey, EntityDef> = {
       nextActionDate: { type: 'date', label: 'Fecha del siguiente paso' },
       contactName: { type: 'text', label: 'Contacto' },
       contactInfo: { type: 'text', label: 'Teléfono o correo' },
-      paidAt: { type: 'date', label: 'Fecha de cobro', help: DEMO_HELP.ledger, showIf: { field: 'stage', in: ['won'] } },
+      paidAt: { type: 'date', label: 'Fecha de cobro', help: LEDGER_HELP, past: PAID, showIf: { field: 'stage', in: ['won'] } },
       accountId: { type: 'ref', entity: 'accounts', label: 'Cobrado en', showIf: { field: 'stage', in: ['won'] } },
       projectId: { type: 'ref', entity: 'projects', label: 'Proyecto vinculado' },
       competitors: { type: 'textarea', label: 'Competencia', wide: true },

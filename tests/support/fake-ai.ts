@@ -1,9 +1,9 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
-interface Msg { role: string; content: string | null; tool_calls?: { function: { name: string } }[] }
+interface Msg { role: string; content: string | null; tool_calls?: { function: { name: string; arguments: string } }[] }
 export interface FakeRequest { model: string; messages: Msg[]; tools?: { function: { name: string } }[] }
-export type Reply = { text?: string; calls?: { name: string; args: unknown }[]; delay?: number };
+export type Reply = { text?: string; calls?: { name: string; args: unknown }[]; delay?: number; /** Responde con este error HTTP */ status?: number };
 
 /** Servidor que imita la API de Chat Completions. Solo para pruebas: no forma parte del producto. */
 export async function fakeAi(handler: (req: FakeRequest) => Reply | Promise<Reply>, port = 0): Promise<{ url: string; requests: FakeRequest[]; close: () => Promise<void> }> {
@@ -17,6 +17,7 @@ export async function fakeAi(handler: (req: FakeRequest) => Reply | Promise<Repl
         const parsed = JSON.parse(body) as FakeRequest;
         requests.push(parsed);
         const r = await handler(parsed);
+        if (r.status) return void res.writeHead(r.status, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { message: 'fallo de prueba' } }));
         res.setHeader('content-type', 'text/event-stream');
         const send = (delta: unknown, finish: string | null = null) => res.write(`data: ${JSON.stringify({ choices: [{ delta, finish_reason: finish }] })}\n\n`);
         for (const word of (r.text ?? '').match(/\S+\s*/g) ?? []) {

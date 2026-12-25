@@ -23,13 +23,14 @@ export const approvalView = (a: typeof t.approvals.$inferSelect): ApprovalView =
   id: a.id, agentKey: a.agentKey, tool: a.tool, label: toolLabel(a.tool), summary: a.summary, reason: a.reason, status: a.status, runId: a.runId, createdAt: a.createdAt.toISOString(),
 });
 
-export async function loadRun(userId: string, rootId: string): Promise<RunView> {
-  const ids = await treeIds(userId, rootId);
-  if (!ids.length) throw notFound('Esa ejecución');
+/** Varios árboles de una vez: una página de conversación no hace una consulta por mensaje. */
+export async function loadRuns(userId: string, rootIds: string[]): Promise<Map<string, RunView>> {
+  const ids = await treeIds(userId, rootIds);
+  if (!ids.length) return new Map();
   const [runs, steps, approvals] = await Promise.all([
     db.select().from(t.runs).where(inArray(t.runs.id, ids)).orderBy(asc(t.runs.createdAt)),
     db.select().from(t.runSteps).where(inArray(t.runSteps.runId, ids)).orderBy(asc(t.runSteps.createdAt)),
-    db.select().from(t.approvals).where(inArray(t.approvals.runId, ids)),
+    db.select().from(t.approvals).where(inArray(t.approvals.runId, ids)).orderBy(desc(t.approvals.createdAt)),
   ]);
   const order = (childId: string) => steps.findIndex((s) => s.childRunId === childId);
   const view = (r: (typeof runs)[number]): RunView => ({
@@ -42,7 +43,13 @@ export async function loadRun(userId: string, rootId: string): Promise<RunView> 
     }),
     children: runs.filter((c) => c.parentRunId === r.id).sort((a, b) => order(a.id) - order(b.id)).map(view),
   });
-  return view(runs.find((r) => r.id === rootId)!);
+  const roots = new Set(rootIds);
+  return new Map(runs.filter((r) => roots.has(r.id)).map((r) => [r.id, view(r)]));
+}
+export async function loadRun(userId: string, id: string): Promise<RunView> {
+  const run = (await loadRuns(userId, [id])).get(id);
+  if (!run) throw notFound('Esa ejecución');
+  return run;
 }
 
 export const pendingApprovals = async (userId: string): Promise<ApprovalView[]> =>

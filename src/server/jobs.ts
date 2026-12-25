@@ -1,6 +1,6 @@
 import 'server-only';
 import { recoverRuns } from './agents/runtime';
-import { runDue } from './services/automations';
+import { recoverAutomations, runDue } from './services/automations';
 
 const EVERY = 15_000;
 
@@ -11,6 +11,7 @@ export function startJobs(): () => Promise<void> {
   const tick = async () => {
     try {
       await recoverRuns();
+      await recoverAutomations();
       await runDue();
     } catch (e) {
       console.error('[tareas]', e instanceof Error ? e.message : e);

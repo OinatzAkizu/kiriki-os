@@ -43,7 +43,7 @@ function Control({ name, f, id, value, set, values, error }: { name: string; f: 
       </select>
     );
     case 'ref': {
-      const options = (refs[f.entity] ?? []).filter((o) => f.entity !== 'milestones' || o.parent === values.projectId);
+      const options = (refs[f.entity] ?? []).filter((o) => (f.entity !== 'milestones' || o.parent === values.projectId) && (f.entity !== 'recurring' || o.kind === values.kind));
       const missing = value && !options.some((o) => o.id === value);
       return (
         <>
@@ -150,7 +150,7 @@ export function RecordSheet({ entity, id, values: initial, onClose, onDelete }: 
         {failure && <div className="sm:col-span-2"><ErrorNote>{failure}</ErrorNote></div>}
         {shown.map(([n, f]) => {
           const fid = `${uid}-${n}`;
-          const set = (v: unknown) => { setDirty(true); setValues((x) => ({ ...x, [n]: v, ...(n === 'projectId' && 'milestoneId' in x ? { milestoneId: null } : {}) })); if (errors[n]) setErrors(({ [n]: _, ...rest }) => rest); };
+          const set = (v: unknown) => { setDirty(true); setValues((x) => ({ ...x, [n]: v, ...(n === 'projectId' && 'milestoneId' in x ? { milestoneId: null } : {}), ...(n === 'kind' && 'recurringId' in x ? { recurringId: null } : {}) })); if (errors[n]) setErrors(({ [n]: _, ...rest }) => rest); };
           const control = <Control name={n} f={f} id={fid} value={values[n]} set={set} values={values} error={errors[n]} />;
           return f.type === 'boolean'
             ? <div key={n} className="flex min-h-8 items-center gap-2 self-end">{control}<label htmlFor={fid} className="text-sm">{f.label}</label></div>

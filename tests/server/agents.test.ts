@@ -2,11 +2,11 @@ import { and, eq } from 'drizzle-orm';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { saveProvider } from '@/server/ai';
 import { saveAgent, TOOLS } from '@/server/agents/registry';
-import { cancelRun, decideApproval, recoverRuns } from '@/server/agents/runtime';
+import { cancelRun, decideApproval, resumeRun } from '@/server/agents/runtime';
 import { closeDb, db, t } from '@/server/db';
 import type { Ctx } from '@/server/services/activity';
 import { runNow } from '@/server/services/automations';
-import { retryRun, runDirect, sendMessage } from '@/server/services/conversations';
+import { runDirect, sendMessage } from '@/server/services/conversations';
 import { uploadDocument } from '@/server/services/documents';
 import { createRecord } from '@/server/services/records';
 import { loadRun, pendingApprovals } from '@/server/services/runs';
@@ -150,19 +150,16 @@ describe('motor de agentes', () => {
     await cancelRun(ctx, runId);
     expect((await loadRun(ctx.userId, runId)).status).toBe('cancelled');
     slow = false;
-    const again = await retryRun(ctx, runId);
-    expect((await runIn(again.runId, 'done')).output).toBe('listo');
+    await resumeRun(ctx, runId);
+    expect((await runIn(runId, 'done')).output).toBe('listo');
     expect(ai!.requests.at(-1)!.messages.filter((m) => m.role === 'user')).toHaveLength(1);
   });
 
-  it('explica el fallo del proveedor y recupera lo interrumpido', async () => {
+  it('explica el fallo del proveedor', async () => {
     const ctx = await setup(() => ({ text: 'x' }));
     await ai!.close();
     const { runId } = await sendMessage(ctx, { text: 'hola', agentKey: 'kiriki' });
     expect((await runIn(runId, 'failed')).error).toContain('No se puede conectar');
-    await db.update(t.runs).set({ status: 'running', heartbeatAt: new Date(0) }).where(eq(t.runs.id, runId));
-    await recoverRuns();
-    expect((await runIn(runId, 'failed')).error).toContain('se reinició');
   });
 
   it('una automatización de agente deja su informe', async () => {

@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { goodStudent } from '../support/exam';
 import { fakeAi, lastTool, type FakeRequest, type Reply } from '../support/fake-ai';
 import setup from '../global-setup';
 
@@ -16,6 +17,7 @@ await fakeAi(async (r: FakeRequest): Promise<Reply> => {
   const tool = lastTool(r);
   const has = (name: string) => r.tools?.some((x) => x.function.name === name);
   await wait(250);
+  if (system.startsWith('Eres el asistente personal del usuario')) return goodStudent(r);
   if (/despacio/i.test(asked)) return { text: 'Esto lleva su tiempo. '.repeat(200), delay: 60 };
   if (/crea.*tarea/i.test(asked)) return tool ? { text: 'He creado la tarea «Llamar al club» para mañana.' } : { calls: [{ name: 'create_task', args: { title: 'Llamar al club' } }] };
   if (/elimina/i.test(asked) && has('find_records')) {

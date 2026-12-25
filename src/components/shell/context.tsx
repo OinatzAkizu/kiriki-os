@@ -8,7 +8,8 @@ export interface ShellData {
   agents: AgentOption[];
   /** Hay un proveedor de IA configurado. */
   aiReady: boolean;
-  approvals: number;
+  /** Cosas que esperan una respuesta: la cifra de la bandeja. */
+  pending: number;
   demo: boolean;
 }
 interface ShellApi extends ShellData { module: ModuleKey; panel: boolean; togglePanel: () => void; openPalette: () => void; theme: string; setTheme: (t: string) => void }

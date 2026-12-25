@@ -35,7 +35,8 @@ export interface AiProvider {
 
 /** Fallo del proveedor con un mensaje que el usuario puede entender y resolver. */
 export class AiError extends Error {
-  constructor(message: string) {
+  /** `retryable`: fallo pasajero (red, saturación). Repetir la misma llamada puede funcionar. */
+  constructor(message: string, public readonly retryable = false) {
     super(message);
     this.name = 'AiError';
   }

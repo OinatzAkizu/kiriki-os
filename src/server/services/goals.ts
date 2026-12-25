@@ -1,5 +1,6 @@
 import 'server-only';
 import { asc, eq } from 'drizzle-orm';
+import { isRealised } from '@/domain/finance';
 import { round2, sum } from '@/domain/format';
 import { progressOf, type GoalProgress } from '@/domain/goals';
 import { netPnl, rOf } from '@/domain/trading';
@@ -24,7 +25,7 @@ export async function loadGoals(ctx: Ctx, finance?: FinanceData): Promise<GoalRo
   const since = (d: Date | null, from: string) => d !== null && dayIn(d, ctx.tz) >= from;
 
   const current = (g: typeof t.goals.$inferSelect): number => {
-    const ledger = (module: string) => sum(fin.txs.filter((x) => x.sourceModule === module && x.kind === 'income' && x.date >= g.startDate && x.date <= today).map((x) => x.amount));
+    const ledger = (module: string) => sum(fin.txs.filter((x) => x.sourceModule === module && x.kind === 'income' && x.date >= g.startDate && isRealised(x, today)).map((x) => x.amount));
     const closed = () => trades.filter((x) => since(x.closedAt, g.startDate));
     switch (g.metric) {
       case 'net_worth': return fin.netWorth;

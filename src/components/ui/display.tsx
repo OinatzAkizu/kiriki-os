@@ -20,11 +20,11 @@ export function Section({ title, href, action, children, className, bodyClass, n
   return (
     <section className={clsx('min-w-0 bg-panel', className)}>
       {title && (
-        <header className="flex min-h-10 items-center gap-2 px-4 pt-2">
+        <header className="flex min-h-10 items-center gap-x-2 px-4 pt-2 max-sm:flex-wrap">
           <h2 className="min-w-0 truncate text-sm">
             {href ? <Link href={href} className="hit group/h inline-flex items-center gap-1 rounded-sm hover:text-mark">{title}<ArrowUpRight size={13} aria-hidden className="text-text-3 group-hover/h:text-mark pointer-fine:not-group-hover/h:opacity-0" /></Link> : title}
           </h2>
-          {note && <span className="min-w-0 truncate text-xs text-text-3">{note}</span>}
+          {note && <span className="min-w-0 shrink-[999] truncate text-xs text-text-3 max-sm:order-1 max-sm:whitespace-normal">{note}</span>}
           {action && <div className="ml-auto flex shrink-0 items-center gap-1">{action}</div>}
         </header>
       )}

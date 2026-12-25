@@ -1,19 +1,50 @@
 import 'server-only';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, isNotNull } from 'drizzle-orm';
 import { addDays, addMonths, dayIn, monthEnd, monthOf, weekStart } from '@/domain/time';
 import { db, t } from '../db';
 import { AppError } from '../errors';
 import { logActivity, SYSTEM, type Ctx } from './activity';
 import { createRecord } from './records';
 
-const TABLES = [t.transactions, t.trades, t.matches, t.tasks, t.milestones, t.opportunities, t.goals, t.events, t.habits, t.holdings, t.recurring, t.benchmarks, t.projects, t.accounts] as const;
+/**
+ * La demostración es otro propietario de datos, ligado a la cuenta por `users.demo_of`.
+ * No hay nada que separar después: una consulta con los datos reales no puede ver la demostración, ni al revés.
+ */
+export const findDemo = (ownerId: string) => db.query.users.findFirst({ where: eq(t.users.demoOf, ownerId), columns: { id: true, preferences: true, createdAt: true } });
 
-export async function hasDemo(userId: string): Promise<boolean> {
-  for (const table of [t.accounts, t.projects, t.matches, t.trades]) {
-    const [row] = await db.select({ id: table.id }).from(table as typeof t.accounts).where(and(eq((table as typeof t.accounts).userId, userId), eq((table as typeof t.accounts).isDemo, true))).limit(1);
-    if (row) return true;
+const PREPARING = 2 * 60_000;
+
+/** Crea el entorno la primera vez y devuelve su identificador. */
+export async function openDemo(owner: Ctx & { name: string; theme?: 'dark' | 'light' | 'system' }): Promise<string> {
+  const old = await findDemo(owner.userId);
+  if (old?.preferences.demoReady) return old.id;
+  if (old && Date.now() - old.createdAt.getTime() < PREPARING) throw new AppError(409, 'La demostración se está preparando. Espera unos segundos y vuelve a entrar.');
+  // Una carga que se quedó a medias no sirve: se empieza de nuevo.
+  if (old) await db.delete(t.users).where(and(eq(t.users.id, old.id), isNotNull(t.users.demoOf)));
+  const [env] = await db.insert(t.users).values({
+    // Ni el correo ni la contraseña son válidos para entrar.
+    email: `demo:${owner.userId}`, passwordHash: '!', name: owner.name, timezone: owner.tz, currency: owner.currency, demoOf: owner.userId, preferences: { theme: owner.theme },
+  }).onConflictDoNothing().returning({ id: t.users.id });
+  if (!env) throw new AppError(409, 'La demostración se está preparando. Espera unos segundos y vuelve a entrar.');
+  const ctx: Ctx = { userId: env.id, tz: owner.tz, currency: owner.currency, actor: SYSTEM };
+  try {
+    await fill(ctx);
+    await db.delete(t.activity).where(eq(t.activity.userId, env.id));
+    await logActivity(ctx, { action: 'create', entity: 'demo', summary: 'Datos de demostración cargados' });
+    await db.update(t.users).set({ preferences: { theme: owner.theme, demoReady: true } }).where(eq(t.users.id, env.id));
+  } catch (e) {
+    await db.delete(t.users).where(eq(t.users.id, env.id));
+    throw e;
   }
-  return false;
+  return env.id;
+}
+
+/** Borra el entorno entero. Los datos reales pertenecen a otro usuario: no hay forma de que esto los toque. */
+export async function removeDemo(ownerId: string): Promise<void> {
+  await db.transaction(async (tx) => {
+    await tx.update(t.sessions).set({ demo: false }).where(eq(t.sessions.userId, ownerId));
+    await tx.delete(t.users).where(eq(t.users.demoOf, ownerId));
+  });
 }
 
 /** Secuencia fija: los datos de demostración son siempre los mismos. */
@@ -22,11 +53,9 @@ function sequence(seed: number) {
   return () => { s = (s * 1_103_515_245 + 12_345) % 2_147_483_648; return s / 2_147_483_648; };
 }
 
-/** Datos inventados y marcados como demostración. Pasan por las mismas reglas que los reales. */
-export async function loadDemo(user: Ctx): Promise<void> {
-  if (await hasDemo(user.userId)) throw new AppError(409, 'Los datos de demostración ya están cargados.');
-  const ctx: Ctx = { ...user, actor: SYSTEM };
-  const add = (key: Parameters<typeof createRecord>[1], raw: Record<string, unknown>) => createRecord(ctx, key, raw, { isDemo: true });
+/** Datos inventados. Pasan por las mismas reglas que los reales. */
+async function fill(ctx: Ctx): Promise<void> {
+  const add = (key: Parameters<typeof createRecord>[1], raw: Record<string, unknown>) => createRecord(ctx, key, raw);
   const rnd = sequence(42);
   const between = (a: number, b: number) => Math.round((a + rnd() * (b - a)) * 100) / 100;
   const today = dayIn(new Date(), ctx.tz);
@@ -38,9 +67,9 @@ export async function loadDemo(user: Ctx): Promise<void> {
   const broker = await add('accounts', { name: 'Bróker (demo)', kind: 'broker', openingBalance: 3000, openingDate: start });
 
   await Promise.all([
-    add('recurring', { name: 'Nómina', kind: 'income', amount: 1780, category: 'Nómina', dayOfMonth: 28 }),
-    add('recurring', { name: 'Alquiler', kind: 'expense', amount: 640, category: 'Vivienda', dayOfMonth: 1 }),
-    add('recurring', { name: 'Seguro del coche', kind: 'expense', amount: 38.5, category: 'Seguros', dayOfMonth: 5 }),
+    add('recurring', { name: 'Nómina', kind: 'income', amount: 1780, category: 'Nómina', dayOfMonth: 28, startDate: start }),
+    add('recurring', { name: 'Alquiler', kind: 'expense', amount: 640, category: 'Vivienda', dayOfMonth: 1, startDate: start }),
+    add('recurring', { name: 'Seguro del coche', kind: 'expense', amount: 38.5, category: 'Seguros', dayOfMonth: 5, startDate: start }),
   ]);
 
   const movements: Record<string, unknown>[] = [];
@@ -60,6 +89,11 @@ export async function loadDemo(user: Ctx): Promise<void> {
     if (on(28) <= today) movements.push({ kind: 'income', date: on(28), amount: 1780, category: 'Nómina', description: 'Nómina', accountId: bank.id });
     if (on(28) <= today) movements.push({ kind: 'transfer', date: on(28), amount: 250, category: 'Ahorro', description: 'Traspaso a ahorro', accountId: bank.id, toAccountId: savings.id });
   }
+  movements.push(
+    { kind: 'expense', date: addDays(today, -47), amount: 412, category: 'Transporte', description: 'Reparación del coche', accountId: bank.id, extraordinary: true },
+    { kind: 'expense', date: addDays(today, 17), amount: 265, category: 'Impuestos', description: 'Impuesto de circulación', accountId: bank.id, extraordinary: true },
+    { kind: 'expense', date: addDays(today, -1), amount: 74.9, category: 'Formación', description: 'Curso de árbitros', accountId: bank.id, status: 'planned' },
+  );
   for (const x of movements) await add('transactions', x);
 
   for (const h of [
@@ -76,6 +110,13 @@ export async function loadDemo(user: Ctx): Promise<void> {
     }
     await db.insert(t.holdingValuations).values(past);
   }
+
+  const opened = addDays(today, -125);
+  await add('riskRules', { maxRiskPercent: 2, since: `${opened}T08:00` });
+  await add('capital', { kind: 'opening', amount: 3000, at: `${opened}T08:00` });
+  await add('capital', { kind: 'bonus', amount: 300, at: `${opened}T08:05`, notes: 'Bono de bienvenida del bróker.' });
+  await add('capital', { kind: 'deposit', amount: 500, at: `${addDays(today, -70)}T09:00` });
+  await add('capital', { kind: 'withdrawal', amount: 250, at: `${addDays(today, -20)}T09:00` });
 
   const setups = ['Ruptura de rango', 'Retroceso a media', 'Barrido de liquidez'];
   for (let n = 0, d = addDays(today, -118); d < today; d = addDays(d, 1)) {
@@ -153,25 +194,4 @@ export async function loadDemo(user: Ctx): Promise<void> {
     const days = Array.from({ length: 42 }, (_, i) => addDays(today, -i)).filter(() => rnd() < p);
     if (days.length) await db.insert(t.habitLogs).values(days.map((date) => ({ habitId: h.id, userId: ctx.userId, date })));
   }
-  await logActivity(user, { action: 'create', entity: 'demo', summary: 'Datos de demostración cargados' });
-}
-
-/** Quita la demostración sin llevarse nada real: lo que ya usa el usuario deja de ser demo y se conserva. */
-export async function removeDemo(ctx: Ctx): Promise<{ kept: number }> {
-  return db.transaction(async (tx) => {
-    const mine = <T extends (typeof TABLES)[number]>(table: T, demo: boolean) => and(eq(table.userId, ctx.userId), eq(table.isDemo, demo));
-    const [txs, tasks, versions] = await Promise.all([
-      tx.select({ a: t.transactions.accountId, b: t.transactions.toAccountId }).from(t.transactions).where(mine(t.transactions, false)),
-      tx.select({ p: t.tasks.projectId }).from(t.tasks).where(mine(t.tasks, false)),
-      tx.select({ p: t.milestones.projectId }).from(t.milestones).where(mine(t.milestones, false)),
-    ]);
-    const accounts = [...new Set(txs.flatMap((x) => [x.a, x.b]).filter((x): x is string => x !== null))];
-    const projects = [...new Set([...tasks, ...versions].map((x) => x.p).filter((x): x is string => x !== null))];
-    let kept = 0;
-    if (accounts.length) kept += (await tx.update(t.accounts).set({ isDemo: false }).where(and(mine(t.accounts, true), inArray(t.accounts.id, accounts))).returning({ id: t.accounts.id })).length;
-    if (projects.length) kept += (await tx.update(t.projects).set({ isDemo: false }).where(and(mine(t.projects, true), inArray(t.projects.id, projects))).returning({ id: t.projects.id })).length;
-    for (const table of TABLES) await tx.delete(table).where(mine(table, true));
-    await logActivity(ctx, { action: 'delete', entity: 'demo', summary: 'Datos de demostración eliminados' }, tx);
-    return { kept };
-  });
 }

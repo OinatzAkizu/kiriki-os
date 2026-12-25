@@ -1,7 +1,8 @@
 import 'server-only';
 import { and, desc, eq, isNull } from 'drizzle-orm';
 import type { Block } from '@/domain/blocks';
-import { money, plural, round2 } from '@/domain/format';
+import { flowBetween } from '@/domain/finance';
+import { money, plural } from '@/domain/format';
 import { REPORT_TYPES, type ReportType } from '@/domain/schedule';
 import { addDays, addMonths, dayIn, formatDay, formatMonth, monthEnd, monthOf } from '@/domain/time';
 import { computeStats } from '@/domain/trading';
@@ -47,8 +48,7 @@ async function build(ctx: Ctx, type: ReportType): Promise<Draft> {
     const inWeek = (d: Date | null) => d !== null && dayIn(d, ctx.tz) >= from && dayIn(d, ctx.tz) <= today;
     const [fin, trading, ref, projects] = await Promise.all([loadFinance(ctx), loadTrading(ctx), loadRefereeing(ctx), loadProjects(ctx)]);
     const [goals, insights, next] = await Promise.all([loadGoals(ctx, fin), loadInsights(ctx, { finance: fin }), loadAgenda(ctx, addDays(today, 1), addDays(today, 7))]);
-    const week = fin.txs.filter((x) => x.date >= from && x.date <= today);
-    const sumOf = (k: string) => round2(week.filter((x) => x.kind === k).reduce((a, x) => a + x.amount, 0));
+    const flow = flowBetween(fin.txs, from, today, today);
     const s = computeStats(trading.trades.filter((x) => inWeek(x.closedAt)));
     const done = projects.tasks.filter((k) => inWeek(k.completedAt));
     const played = ref.done.filter((x) => inWeek(x.startsAt));
@@ -56,10 +56,10 @@ async function build(ctx: Ctx, type: ReportType): Promise<Draft> {
     const plan = prioritize(projects.tasks.filter((k) => k.status !== 'done'), today).slice(0, 7);
     return {
       title: `Semana del ${formatDay(from, 'short')} al ${formatDay(today, 'short')}`,
-      summary: `Ahorro de ${m(round2(sumOf('income') - sumOf('expense')), true)}, trading ${m(s.net, true)}, ${plural(played.length, 'partido arbitrado', 'partidos arbitrados')} y ${plural(done.length, 'tarea completada', 'tareas completadas')}. ${behind.length ? `${plural(behind.length, 'objetivo va', 'objetivos van')} por detrás.` : 'Ningún objetivo va por detrás.'}`,
+      summary: `Ahorro de ${m(flow.net, true)}, trading ${m(s.net, true)}, ${plural(played.length, 'partido arbitrado', 'partidos arbitrados')} y ${plural(done.length, 'tarea completada', 'tareas completadas')}. ${behind.length ? `${plural(behind.length, 'objetivo va', 'objetivos van')} por detrás.` : 'Ningún objetivo va por detrás.'}`,
       blocks: [
         { type: 'metrics', title: 'La semana en cifras', items: [
-          { label: 'Ingresos', value: sumOf('income'), format: 'money' }, { label: 'Gastos', value: sumOf('expense'), format: 'money' },
+          { label: 'Ingresos', value: flow.income, format: 'money' }, { label: 'Gastos', value: flow.expense, format: 'money' },
           { label: 'Trading', value: s.net, format: 'moneySigned', note: plural(s.count, 'operación', 'operaciones') }, { label: 'Partidos', value: played.length, format: 'number' }, { label: 'Tareas hechas', value: done.length, format: 'number' },
         ] },
         ...(await query(ctx, 'goals_overview')).blocks,
@@ -93,12 +93,17 @@ async function build(ctx: Ctx, type: ReportType): Promise<Draft> {
   return { title: `${REPORT_TYPES[type]}, ${formatDay(today)}`, summary: `${p.summary}.`, blocks: p.blocks };
 }
 
-export async function createReport(ctx: Ctx, type: ReportType, automationId?: string): Promise<string> {
+export async function createReport(ctx: Ctx, type: ReportType, o: { automationId?: string; dedupeKey?: string } = {}): Promise<string> {
+  const existing = async () => (o.dedupeKey ? (await db.select({ id: t.reports.id }).from(t.reports).where(and(eq(t.reports.userId, ctx.userId), eq(t.reports.dedupeKey, o.dedupeKey))))[0]?.id : undefined);
+  const done = await existing();
+  if (done) return done;
   const draft = await build(ctx, type);
   const blocks = draft.blocks.filter((b) => !((b.type === 'list' && !b.items.length) || (b.type === 'table' && !b.rows.length) || (b.type === 'bars' && !b.bars.length) || (b.type === 'line' && b.points.length < 2)));
-  const [row] = await db.insert(t.reports).values({ userId: ctx.userId, type, title: draft.title, summary: draft.summary, blocks, automationId }).returning({ id: t.reports.id });
-  await logActivity(ctx, { action: 'create', entity: 'reports', entityId: row!.id, summary: draft.title });
-  return row!.id;
+  const [row] = await db.insert(t.reports).values({ userId: ctx.userId, type, title: draft.title, summary: draft.summary, blocks, ...o })
+    .onConflictDoNothing({ target: [t.reports.userId, t.reports.dedupeKey] }).returning({ id: t.reports.id });
+  if (!row) return (await existing())!;
+  await logActivity(ctx, { action: 'create', entity: 'reports', entityId: row.id, summary: draft.title });
+  return row.id;
 }
 
 export const listReports = (userId: string, limit = 50) =>

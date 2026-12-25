@@ -2,6 +2,7 @@
 export const MODULES = {
   home: { label: 'Centro de operaciones', href: '/', agent: 'kiriki' },
   assistant: { label: 'Asistente', href: '/asistente', agent: 'kiriki' },
+  inbox: { label: 'Bandeja', href: '/bandeja', agent: 'kiriki' },
   agents: { label: 'Agentes', href: '/agentes', agent: 'kiriki' },
   finance: { label: 'Finanzas', href: '/finanzas', agent: 'finance' },
   trading: { label: 'Trading', href: '/trading', agent: 'trading' },

@@ -1,8 +1,9 @@
 import 'server-only';
 import { hash, verify } from '@node-rs/argon2';
-import { and, count, eq, gt, lt, sql } from 'drizzle-orm';
+import { and, count, eq, getTableColumns, gt, lt, sql } from 'drizzle-orm';
 import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
+import { alias } from 'drizzle-orm/pg-core';
 import { cache } from 'react';
 import { z } from 'zod';
 import type { Preferences } from '@/domain/preferences';
@@ -14,6 +15,9 @@ import { AppError } from './errors';
 
 export interface User {
   id: string; email: string; name: string; timezone: string; currency: string; preferences: Preferences;
+  /** Titular de la cuenta. Coincide con `id` salvo en la demostración. */
+  ownerId: string;
+  demo: boolean;
 }
 
 const COOKIE = 'kiriki_session';
@@ -123,13 +127,22 @@ export async function changePassword(userId: string, current: string, next: stri
 export const currentUser = cache(async (): Promise<User | null> => {
   const token = (await cookies()).get(COOKIE)?.value;
   if (!token) return null;
-  const [row] = await db.select({
-    id: t.users.id, email: t.users.email, name: t.users.name, timezone: t.users.timezone,
-    currency: t.users.currency, preferences: t.users.preferences,
-  }).from(t.sessions).innerJoin(t.users, eq(t.users.id, t.sessions.userId))
+  const env = alias(t.users, 'demo_env');
+  const { id, email, name, timezone, currency, preferences } = getTableColumns(t.users);
+  const [row] = await db.select({ owner: { id, email, name, timezone, currency, preferences }, env: { id: env.id, preferences: env.preferences } }).from(t.sessions).innerJoin(t.users, eq(t.users.id, t.sessions.userId))
+    .leftJoin(env, and(eq(env.demoOf, t.users.id), eq(t.sessions.demo, true)))
     .where(and(eq(t.sessions.id, sha256(token)), gt(t.sessions.expiresAt, new Date())));
-  return row ?? null;
+  if (!row) return null;
+  const base = { ...row.owner, ownerId: row.owner.id, demo: false };
+  // En la demostración todo se lee y se escribe como el otro propietario; solo la identidad visible es la tuya.
+  return row.env?.id && row.env.preferences?.demoReady ? { ...base, id: row.env.id, preferences: row.env.preferences, demo: true } : base;
 });
+
+/** Cambia el entorno que ve esta sesión. */
+export async function viewDemo(on: boolean): Promise<void> {
+  const token = (await cookies()).get(COOKIE)?.value;
+  if (token) await db.update(t.sessions).set({ demo: on }).where(eq(t.sessions.id, sha256(token)));
+}
 
 /** Para páginas: sin sesión, lleva a la entrada. */
 export async function requireUser(): Promise<User> {

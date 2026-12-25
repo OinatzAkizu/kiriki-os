@@ -12,6 +12,8 @@ export interface AgendaItem {
   endsAt?: Date;
   href: string;
   done?: boolean;
+  /** Empezó antes del primer día que se muestra y sigue en marcha. */
+  continues?: boolean;
 }
 
 export interface Conflict { a: AgendaItem; b: AgendaItem }
@@ -34,6 +36,15 @@ export function findConflicts(items: readonly AgendaItem[]): Conflict[] {
   }
   return out;
 }
+
+export type AgendaState = 'past' | 'ongoing' | 'upcoming';
+/** Un compromiso con hora se compara con el reloj; uno de día completo, con el calendario. */
+export function agendaState(i: AgendaItem, now: Date, today: Day): AgendaState {
+  if (i.startsAt) return endOf(i) <= now.getTime() ? 'past' : i.startsAt.getTime() <= now.getTime() ? 'ongoing' : 'upcoming';
+  return i.day < today ? 'past' : i.day === today ? 'ongoing' : 'upcoming';
+}
+/** Compromisos con otros o con hora. Una tarea o un plazo son trabajo tuyo, no una cita. */
+export const isCommitment = (i: AgendaItem): boolean => i.source === 'event' || i.source === 'match';
 
 export const sortAgenda = (items: AgendaItem[]): AgendaItem[] =>
   items.sort((a, b) => a.day.localeCompare(b.day) || (a.time ?? '').localeCompare(b.time ?? '') || a.title.localeCompare(b.title));

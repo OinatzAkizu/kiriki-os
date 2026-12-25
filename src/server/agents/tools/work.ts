@@ -150,7 +150,7 @@ export const workTools = [
     async describe(i, ctx) { const { getRecord } = await import('../../services/records'); return `Marcar como hecha: ${(await getRecord(ctx, 'tasks', String(i.taskId))).title}`; },
     async run(ctx, i) {
       const { updateRecord } = await import('../../services/records');
-      const row = await updateRecord(ctx, 'tasks', i.taskId, { status: 'done' });
+      const row = await updateRecord(ctx, 'tasks', i.taskId, { status: 'done' }, ctx.tx);
       return { summary: `Tarea hecha: ${row.title}`, data: { ok: true, titulo: row.title }, blocks: [{ type: 'record', title: 'Tarea completada', href: '/proyectos?vista=tareas', fields: [{ label: 'Tarea', value: String(row.title) }] }] };
     },
   }),

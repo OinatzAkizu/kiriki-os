@@ -1,7 +1,7 @@
 import 'server-only';
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { decrypt, encrypt } from '../crypto';
 import { db, t } from '../db';
@@ -51,28 +51,31 @@ export async function assertReachable(baseUrl: string | null | undefined): Promi
 type ProviderRow = typeof t.aiProviders.$inferSelect;
 const aad = (userId: string) => `ai:${userId}`;
 
-function build(row: Pick<ProviderRow, 'kind' | 'model' | 'baseUrl' | 'effort' | 'encryptedKey' | 'userId'>): AiProvider {
+export function buildProvider(row: Pick<ProviderRow, 'kind' | 'model' | 'baseUrl' | 'effort' | 'encryptedKey' | 'userId'>): AiProvider {
   const Adapter = ADAPTERS[row.kind];
   if (!Adapter) throw new AiError('Este tipo de proveedor de IA no está disponible.');
   return new Adapter({ ...row, apiKey: row.encryptedKey ? decrypt(row.encryptedKey, aad(row.userId)) : null });
 }
 
+/** La demostración usa los modelos de su titular, pero no puede cambiarlos. */
+const ownedBy = (userId: string) => eq(t.aiProviders.userId, sql`(select coalesce(u.demo_of, u.id) from users u where u.id = ${userId})`);
+
 /** Lo que la interfaz puede ver: nunca la clave, ni cifrada. */
 export async function listProviders(userId: string) {
-  const rows = await db.select().from(t.aiProviders).where(eq(t.aiProviders.userId, userId)).orderBy(desc(t.aiProviders.isDefault), t.aiProviders.createdAt);
+  const rows = await db.select().from(t.aiProviders).where(ownedBy(userId)).orderBy(desc(t.aiProviders.isDefault), t.aiProviders.createdAt);
   return rows.map(({ encryptedKey, userId: _u, ...r }) => ({ ...r, hasKey: encryptedKey !== null }));
 }
 export type ProviderView = Awaited<ReturnType<typeof listProviders>>[number];
 
 export async function resolveProvider(userId: string, providerId?: string | null): Promise<{ provider: AiProvider; row: ProviderRow } | null> {
-  const rows = await db.select().from(t.aiProviders).where(eq(t.aiProviders.userId, userId)).orderBy(desc(t.aiProviders.isDefault), t.aiProviders.createdAt);
+  const rows = await db.select().from(t.aiProviders).where(ownedBy(userId)).orderBy(desc(t.aiProviders.isDefault), t.aiProviders.createdAt);
   const row = rows.find((r) => r.id === providerId) ?? rows[0];
   if (!row) return null;
   await assertReachable(row.baseUrl);
-  return { provider: build(row), row };
+  return { provider: buildProvider(row), row };
 }
 
-async function getProvider(userId: string, id: string): Promise<ProviderRow> {
+export async function getProvider(userId: string, id: string): Promise<ProviderRow> {
   const row = await db.query.aiProviders.findFirst({ where: and(eq(t.aiProviders.id, id), eq(t.aiProviders.userId, userId)) });
   if (!row) throw notFound('Ese proveedor');
   return row;
@@ -89,7 +92,7 @@ export async function saveProvider(ctx: Ctx, input: ProviderInput, id?: string):
 
   const { apiKey, isDefault, ...fields } = input;
   const values = {
-    ...fields, baseUrl: input.baseUrl ?? null, effort: input.effort ?? null, checkedAt: null, checkError: null,
+    ...fields, baseUrl: input.baseUrl ?? null, effort: input.effort ?? null, checkedAt: null, checkError: null, capabilities: null,
     ...(apiKey ? { encryptedKey: encrypt(apiKey, aad(ctx.userId)), keyHint: apiKey.length > 12 ? `…${apiKey.slice(-4)}` : '…' } : {}),
   };
   return db.transaction(async (tx) => {
@@ -117,23 +120,6 @@ export async function deleteProvider(ctx: Ctx, id: string): Promise<void> {
   });
 }
 
-/** Prueba real: pide al modelo una respuesta mínima. */
-export async function checkProvider(userId: string, id: string): Promise<{ ok: boolean; error: string | null }> {
-  const row = await getProvider(userId, id);
-  let error: string | null = null;
-  try {
-    await assertReachable(row.baseUrl);
-    await build(row).generate({
-      system: 'Responde solo con la palabra: listo.', messages: [{ role: 'user', content: '¿Funcionas?' }], tools: [],
-      signal: AbortSignal.timeout(60_000), onText: () => {},
-    });
-  } catch (e) {
-    error = e instanceof AiError || e instanceof AppError ? e.message : 'El proveedor no ha respondido a tiempo.';
-  }
-  await db.update(t.aiProviders).set({ checkedAt: new Date(), checkError: error }).where(eq(t.aiProviders.id, id));
-  return { ok: !error, error };
-}
-
 export async function discoverModels(userId: string, input: { kind: string; baseUrl?: string | null; apiKey?: string | null; providerId?: string }) {
   await assertReachable(input.baseUrl);
   let encryptedKey = input.apiKey ? encrypt(input.apiKey, aad(userId)) : null;
@@ -143,7 +129,7 @@ export async function discoverModels(userId: string, input: { kind: string; base
     if (row.kind === input.kind && (row.baseUrl ?? null) === (input.baseUrl || null)) encryptedKey = row.encryptedKey;
   }
   try {
-    return await build({ kind: input.kind, model: '', baseUrl: input.baseUrl || null, effort: null, encryptedKey, userId }).listModels();
+    return await buildProvider({ kind: input.kind, model: '', baseUrl: input.baseUrl || null, effort: null, encryptedKey, userId }).listModels();
   } catch (e) {
     if (e instanceof AiError) throw new AppError(502, e.message);
     throw e;

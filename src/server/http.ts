@@ -46,6 +46,13 @@ export const authed = (fn: (user: User, req: Request, params: Params) => Promise
     return fn(user, req, params);
   });
 
+/** Lo que pertenece a la cuenta y no al entorno: no se toca desde la demostración. */
+export const owned = (fn: (user: User, req: Request, params: Params) => Promise<Response>) =>
+  authed(async (user, req, params) => {
+    if (user.demo) throw new AppError(409, 'Estás en la demostración. Vuelve a tus datos para cambiar tu cuenta.');
+    return fn(user, req, params);
+  });
+
 const uuid = z.uuid();
 export function idParam(params: Params, name = 'id'): string {
   const r = uuid.safeParse(params[name]);

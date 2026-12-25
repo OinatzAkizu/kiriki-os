@@ -8,6 +8,27 @@
       "when": 1798149615446,
       "tag": "0000_inicial",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798156740954,
+      "tag": "0001_v011",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798156774008,
+      "tag": "0002_v011_sin_marca_demo",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798157848687,
+      "tag": "0003_v011_automatizaciones",
+      "breakpoints": true
     }
   ]
 }

@@ -1,5 +1,10 @@
+import { resumeRun } from '@/server/agents/runtime';
 import { ctxOf } from '@/server/context';
 import { authed, idParam, json } from '@/server/http';
-import { retryRun } from '@/server/services/conversations';
 
-export const POST = authed(async (user, _req, params) => json(await retryRun(ctxOf(user), idParam(params))));
+/** Continúa la misma ejecución desde el paso que falló. */
+export const POST = authed(async (user, _req, params) => {
+  const runId = idParam(params);
+  await resumeRun(ctxOf(user), runId);
+  return json({ runId });
+});

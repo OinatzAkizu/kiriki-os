@@ -2,7 +2,7 @@
 import clsx from 'clsx';
 import { useCallback, useId, useState, type ReactNode } from 'react';
 import { compactMoney, number, percent, type ValueFormat } from '@/domain/format';
-import { formatDay, isDay } from '@/domain/time';
+import { addDays, diffDays, formatDay, isDay } from '@/domain/time';
 import { show } from '../format';
 
 /** Mide el elemento mientras exista: un gráfico sin datos suficientes o visto como tabla no lo dibuja. */
@@ -27,6 +27,8 @@ function ticks(min: number, max: number, n = 4): number[] {
   for (let v = Math.floor(min / step) * step; v < max + step * 0.999; v += step) out.push(Math.round(v * 1e6) / 1e6);
   return out;
 }
+/** Margen del eje: el que pide su etiqueta más larga, para que ninguna cifra salga cortada. */
+const gutter = (tk: number[], f: ValueFormat, c: string) => Math.max(52, 14 + 6 * Math.max(...tk.map((v) => axis(v, f, c).length)));
 const axis = (v: number, f: ValueFormat, c: string) => (f === 'money' || f === 'moneySigned' ? compactMoney(v, c) : f === 'percent' ? percent(v, 0) : number(v, 1));
 const xLabel = (x: string, long = false) => (isDay(x) ? formatDay(x, long ? 'medium' : 'short') : x);
 
@@ -63,18 +65,27 @@ export function LineChart({ points, format, currency, label, height = 200, zero 
   const ys = points.map((p) => p.y);
   const tk = ticks(Math.min(...ys, ...(zero ? [0] : [])), Math.max(...ys, ...(zero ? [0] : [])));
   const [lo, hi] = [tk[0]!, tk.at(-1)!];
-  const left = 52;
+  const left = gutter(tk, format, currency);
   const plot = Math.max(10, w - left - 8);
   const h = height - 22;
-  const X = (i: number) => left + (i / (points.length - 1)) * plot;
+  // Con fechas, la distancia en el eje es el tiempo transcurrido: un hueco de un mes se ve como un mes.
+  const dated = points.every((p) => isDay(p.x));
+  const span = dated ? diffDays(points[0]!.x, points.at(-1)!.x) || 1 : points.length - 1;
+  const pos = points.map((p, i) => (dated ? diffDays(points[0]!.x, p.x) : i) / span);
+  const X = (i: number) => left + pos[i]! * plot;
   const Y = (v: number) => 6 + (1 - (v - lo) / (hi - lo || 1)) * (h - 6);
   const line = points.map((p, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)},${Y(p.y).toFixed(1)}`).join('');
   const base = Y(Math.max(lo, Math.min(hi, 0)));
-  // Con pocos puntos, etiquetas a intervalos iguales; si no, las fechas darían saltos.
-  let n = Math.max(2, Math.min(6, Math.floor(plot / 84), points.length));
-  while (points.length <= 14 && (points.length - 1) % (n - 1)) n -= 1;
+  // Las marcas del tiempo van a intervalos iguales, haya o no un dato ese día.
+  let n = Math.max(2, Math.min(6, Math.floor(plot / 84), span + 1));
+  while (span <= 14 && span % (n - 1)) n -= 1;
+  const marks = Array.from({ length: n }, (_, k) => Math.round((k / (n - 1)) * span)).filter((v, k, a) => a.indexOf(v) === k)
+    .map((v) => ({ x: left + (v / span) * plot, text: dated ? formatDay(addDays(points[0]!.x, v), 'short') : xLabel(points[v]!.x) }));
   const at = hover === null ? null : points[hover]!;
-  const pick = (clientX: number, el: Element) => setHover(Math.max(0, Math.min(points.length - 1, Math.round(((clientX - el.getBoundingClientRect().left - left) / plot) * (points.length - 1)))));
+  const pick = (clientX: number, el: Element) => {
+    const at = (clientX - el.getBoundingClientRect().left - left) / plot;
+    setHover(pos.reduce((best, p, i) => (Math.abs(p - at) < Math.abs(pos[best]! - at) ? i : best), 0));
+  };
   return (
     <ChartFrame label={label} table={{ head: ['Fecha', 'Valor'], rows: points.map((p) => [xLabel(p.x, true), show(p.y, format, currency)]).reverse() }}>
       <div ref={ref} className="relative" style={{ height }}>
@@ -86,7 +97,7 @@ export function LineChart({ points, format, currency, label, height = 200, zero 
             {tk.map((v) => <g key={v}><line x1={left} x2={w - 8} y1={Y(v)} y2={Y(v)} stroke={v === 0 ? 'var(--line-strong)' : 'var(--line)'} /><text x={left - 8} y={Y(v) + 4} textAnchor="end" fontSize="11" fill="var(--text-3)" className="num">{axis(v, format, currency)}</text></g>)}
             <path d={`${line}L${X(points.length - 1)},${base}L${X(0)},${base}Z`} fill={`url(#${id})`} />
             <path d={line} fill="none" stroke="var(--mark)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
-            {Array.from({ length: n }, (_, k) => Math.round((k / (n - 1)) * (points.length - 1))).filter((v, k, a) => a.indexOf(v) === k).map((i, k, a) => <text key={i} x={X(i)} y={height - 4} fontSize="11" fill="var(--text-3)" textAnchor={k === 0 ? 'start' : k === a.length - 1 ? 'end' : 'middle'}>{xLabel(points[i]!.x)}</text>)}
+            {marks.map((m, k) => <text key={k} x={m.x} y={height - 4} fontSize="11" fill="var(--text-3)" textAnchor={k === 0 ? 'start' : k === marks.length - 1 ? 'end' : 'middle'}>{m.text}</text>)}
             {at && hover !== null && <g><line x1={X(hover)} x2={X(hover)} y1={6} y2={h} stroke="var(--line-strong)" /><circle cx={X(hover)} cy={Y(at.y)} r="4" fill="var(--mark)" stroke="var(--panel)" strokeWidth="2" /></g>}
           </svg>
         )}
@@ -110,7 +121,7 @@ export function ColumnChart({ groups, series, format, currency, label, height = 
   if (!all.length || all.every((v) => v === 0)) return <p className="py-6 text-sm text-text-3">Sin datos en este periodo.</p>;
   const tk = ticks(Math.min(0, ...all), Math.max(0, ...all));
   const [lo, hi] = [tk[0]!, tk.at(-1)!];
-  const left = 52;
+  const left = gutter(tk, format, currency);
   const plot = Math.max(10, w - left - 8);
   const h = height - 22;
   const Y = (v: number) => 6 + (1 - (v - lo) / (hi - lo || 1)) * (h - 6);

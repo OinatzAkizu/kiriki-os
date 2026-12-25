@@ -1,19 +1,22 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, describe, expect, it } from 'vitest';
 import { closeDb, db, t } from '@/server/db';
 import { decrypt, encrypt } from '@/server/crypto';
-import { listProviders, isPrivateAddress, saveProvider } from '@/server/ai';
+import { getProvider, isPrivateAddress, listProviders, saveProvider } from '@/server/ai';
 import { exportData } from '@/server/services/account';
 import { loadAgenda } from '@/server/services/agenda';
-import { runDue } from '@/server/services/automations';
-import { hasDemo, loadDemo, removeDemo } from '@/server/services/demo';
+import { recoverAutomations, runDue } from '@/server/services/automations';
+import { findDemo, openDemo, removeDemo } from '@/server/services/demo';
 import { deleteDocument, searchDocuments, uploadDocument } from '@/server/services/documents';
 import { loadDashboard } from '@/server/services/dashboard';
 import { loadFinance, runForecast } from '@/server/services/finance';
 import { loadGoals } from '@/server/services/goals';
+import { loadTrading } from '@/server/services/trading';
 import { createRecord, deleteRecord, getRecord, nextRun, searchRecords, updateRecord } from '@/server/services/records';
 import { createReport, openReport } from '@/server/services/reports';
 import { REPORT_TYPES, type ReportType } from '@/domain/schedule';
+import { addDays, dayIn } from '@/domain/time';
+import { reviewPlan } from '@/domain/trading';
 import { newUser } from '../support/user';
 
 afterAll(closeDb);
@@ -62,6 +65,79 @@ describe('libro único', () => {
     const a = await createRecord(ctx, 'accounts', { name: 'A' });
     await createRecord(ctx, 'transactions', { amount: 5, category: 'Ocio', accountId: a.id });
     await expect(deleteRecord(ctx, 'accounts', a.id)).rejects.toThrow('Archívala');
+  });
+});
+
+describe('finanzas con fechas y estados', () => {
+  const day = (n: number) => addDays(dayIn(new Date(), 'Europe/Madrid'), n);
+  it('un movimiento futuro queda previsto, no toca el saldo y se confirma al hacerse', async () => {
+    const ctx = await newUser();
+    const a = await createRecord(ctx, 'accounts', { name: 'Banco', openingBalance: 100, openingDate: day(-30) });
+    const x = await createRecord(ctx, 'transactions', { amount: 40, category: 'Viajes', accountId: a.id, date: day(5), status: 'posted' });
+    expect(x.status).toBe('planned');
+    let f = await loadFinance(ctx);
+    expect([f.liquid, f.planned.length]).toEqual([100, 1]);
+    expect(runForecast(f, 2).months.at(-1)!.balance).toBe(60);
+    await updateRecord(ctx, 'transactions', x.id, { status: 'posted', date: day(0) });
+    f = await loadFinance(ctx);
+    expect([f.liquid, f.planned.length]).toEqual([60, 0]);
+  });
+  it('lo anterior al saldo inicial queda en el historial sin sumar dos veces', async () => {
+    const ctx = await newUser();
+    const a = await createRecord(ctx, 'accounts', { name: 'Banco', openingBalance: 100, openingDate: day(-10) });
+    const x = await createRecord(ctx, 'transactions', { amount: 40, category: 'Viajes', accountId: a.id, date: day(-20) });
+    const f = await loadFinance(ctx);
+    expect([f.liquid, f.beforeOpening.has(x.id), f.txs.length]).toEqual([100, true, 1]);
+  });
+  it('enlaza el pago con su fijo por el concepto, y respeta que se quite el enlace', async () => {
+    const ctx = await newUser();
+    const a = await createRecord(ctx, 'accounts', { name: 'Banco', openingBalance: 100, openingDate: day(-60) });
+    const r = await createRecord(ctx, 'recurring', { name: 'Alquiler', kind: 'expense', amount: 30, category: 'Vivienda', dayOfMonth: 1 });
+    const x = await createRecord(ctx, 'transactions', { amount: 30, category: 'Vivienda', description: 'alquiler', accountId: a.id });
+    expect(x.recurringId).toBe(r.id);
+    expect((await updateRecord(ctx, 'transactions', x.id, { recurringId: null })).recurringId).toBeNull();
+    expect((await updateRecord(ctx, 'transactions', x.id, { amount: 31 })).recurringId).toBeNull();
+    const odd = await createRecord(ctx, 'transactions', { amount: 30, category: 'Vivienda', description: 'Alquiler', extraordinary: true, accountId: a.id });
+    expect(odd.recurringId).toBeNull();
+    await expect(createRecord(ctx, 'transactions', { kind: 'income', amount: 30, category: 'x', recurringId: r.id, accountId: a.id })).rejects.toMatchObject({ fields: { recurringId: expect.any(String) } });
+  });
+  it('un partido se espera en su fecha de cobro', async () => {
+    const ctx = await newUser();
+    const m = await createRecord(ctx, 'matches', { ...match, startsAt: `${day(-3)}T10:00`, status: 'done' });
+    expect((await loadFinance(ctx)).receivables).toMatchObject([{ date: day(27), state: 'due' }]);
+    await updateRecord(ctx, 'matches', m.id, { paymentDueOn: day(-1) });
+    expect((await loadFinance(ctx)).receivables).toMatchObject([{ date: day(-1), state: 'overdue' }]);
+  });
+});
+
+describe('capital y riesgo de trading', () => {
+  it('cada operación guarda el capital y el límite del día en que se abrió', async () => {
+    const ctx = await newUser();
+    const op = (openedAt: string, more = {}) => createRecord(ctx, 'trades', { symbol: 'NAS100', openedAt, riskAmount: 60, ...more });
+    const early = await op('2026-01-05T10:00');
+    expect([early.capitalAtOpen, early.riskLimitAtOpen]).toEqual([null, null]);
+    await createRecord(ctx, 'capital', { kind: 'opening', amount: 2000, at: '2026-02-01T00:00' });
+    await createRecord(ctx, 'capital', { kind: 'bonus', amount: 500, at: '2026-02-01T00:00' });
+    await createRecord(ctx, 'riskRules', { maxRiskPercent: 2, since: '2026-02-01T00:00' });
+    const a = await op('2026-02-10T10:00', { closedAt: '2026-02-10T11:00', pnl: 1000 });
+    expect([a.capitalAtOpen, a.riskLimitAtOpen]).toEqual([2000, 40]);
+    const b = await op('2026-02-11T10:00');
+    expect([b.capitalAtOpen, b.riskLimitAtOpen]).toEqual([3000, 60]);
+    // Lo que venga después no cambia lo ya abierto.
+    await createRecord(ctx, 'capital', { kind: 'deposit', amount: 50_000, at: '2026-03-01T00:00' });
+    await createRecord(ctx, 'riskRules', { maxRiskPercent: 0.1, since: '2026-03-01T00:00' });
+    await updateRecord(ctx, 'trades', a.id, { notes: 'revisada' });
+    const d = await loadTrading(ctx);
+    expect(d.trades.map((x) => [x.capitalAtOpen, x.riskLimitAtOpen])).toEqual([[3000, 60], [2000, 40], [null, null]]);
+    expect(reviewPlan(d.trades)).toMatchObject({ oversized: [{ id: a.id, risk: 60, limit: 40 }], checked: 2, unknown: 1 });
+    expect(d.capital).toMatchObject({ own: 52_000, bonus: 500, results: 1000, equity: 53_000 });
+  });
+  it('completar el historial rellena lo que faltaba sin tocar lo grabado a mano', async () => {
+    const ctx = await newUser();
+    const x = await createRecord(ctx, 'trades', { symbol: 'NAS100', openedAt: '2026-02-10T10:00', riskAmount: 60, riskLimitAtOpen: 77 });
+    await createRecord(ctx, 'capital', { kind: 'opening', amount: 1000, at: '2026-01-01T00:00' });
+    await createRecord(ctx, 'riskRules', { maxRiskPercent: 1, since: '2026-01-01T00:00' });
+    expect(await getRecord(ctx, 'trades', x.id)).toMatchObject({ capitalAtOpen: 1000, riskLimitAtOpen: 77 });
   });
 });
 
@@ -137,6 +213,26 @@ describe('automatizaciones e informes', () => {
   });
 });
 
+describe('automatizaciones interrumpidas', () => {
+  it('retoma la cita que quedó a medias y no repite el informe si ya existía', async () => {
+    const ctx = await newUser();
+    const a = await createRecord(ctx, 'automations', { name: 'Diario', kind: 'report', reportType: 'daily', frequency: 'daily', time: '08:00' });
+    const reports = () => db.select().from(t.reports).where(eq(t.reports.userId, ctx.userId));
+    const slot = new Date('2026-03-02T07:00:00Z');
+    // El proceso cayó tras reservar la cita. En la segunda vuelta, además, el informe ya estaba guardado.
+    for (let i = 0; i < 2; i += 1) {
+      await db.update(t.automations).set({ claimedSlot: slot, claimedAt: new Date(0), attempts: 1 }).where(eq(t.automations.id, a.id));
+      await recoverAutomations();
+      expect(await reports()).toHaveLength(1);
+      expect(await getRecord(ctx, 'automations', a.id)).toMatchObject({ claimedSlot: null, lastStatus: 'done', attempts: 0 });
+    }
+    await db.update(t.automations).set({ claimedSlot: new Date(), claimedAt: new Date(0), attempts: 3 }).where(eq(t.automations.id, a.id));
+    await recoverAutomations();
+    expect(await reports()).toHaveLength(1);
+    expect((await getRecord(ctx, 'automations', a.id)).lastError).toContain('interrumpido 3 veces');
+  });
+});
+
 describe('documentos', () => {
   it('extrae, busca y borra el contenido', async () => {
     const ctx = await newUser();
@@ -152,22 +248,54 @@ describe('documentos', () => {
 });
 
 describe('demostración y borrado', () => {
-  it('se carga marcada, alimenta todos los informes y se quita sin tocar lo real', async () => {
+  /** Todo lo que pertenece a un usuario, tabla por tabla. */
+  const contents = async (userId: string) => {
+    const tables = await db.execute<{ t: string }>(sql`select c.table_name as t from information_schema.columns c where c.table_schema = 'public' and c.column_name = 'user_id' order by 1`);
+    return Object.fromEntries(await Promise.all([...tables].map(async ({ t: name }) => [name, JSON.stringify([...await db.execute(sql`select * from ${sql.identifier(name)} where user_id = ${userId} order by 1`)])])));
+  };
+
+  it('vive en otro entorno, alimenta todos los informes y borrarla no cambia nada real', async () => {
     const ctx = await newUser();
-    await loadDemo(ctx);
-    const f = await loadFinance(ctx);
+    const bank = await createRecord(ctx, 'accounts', { name: 'Mi banco', openingBalance: 100 });
+    await createRecord(ctx, 'projects', { name: 'Mi proyecto' });
+    await createRecord(ctx, 'transactions', { amount: 9, category: 'Ocio', accountId: bank.id });
+    const before = await contents(ctx.userId);
+
+    const envId = await openDemo({ ...ctx, name: 'Prueba' });
+    const env = { ...ctx, userId: envId };
+    expect(await openDemo({ ...ctx, name: 'Prueba' })).toBe(envId);
+    const f = await loadFinance(env);
     expect(f.txs.length).toBeGreaterThan(100);
-    expect(f.txs.every((x) => x.isDemo)).toBe(true);
     expect(runForecast(f).months).toHaveLength(6);
-    expect((await loadDashboard(ctx)).worth.length).toBeGreaterThan(20);
+    expect((await loadDashboard(env)).worth.length).toBeGreaterThan(20);
     for (const type of Object.keys(REPORT_TYPES) as ReportType[]) {
-      const r = await openReport(ctx.userId, await createReport(ctx, type));
+      const r = await openReport(envId, await createReport(env, type));
       expect(r.blocks.length, type).toBeGreaterThan(0);
     }
-    const real = await createRecord(ctx, 'transactions', { amount: 9, category: 'Ocio', accountId: f.accounts[0]!.id });
-    expect(await removeDemo(ctx)).toEqual({ kept: 1 });
-    expect((await loadFinance(ctx)).txs.map((x) => x.id)).toEqual([real.id]);
-    expect(await hasDemo(ctx.userId)).toBe(false);
+    // Ninguna referencia cruza la frontera, en ninguna dirección.
+    expect((await loadFinance(ctx)).liquid).toBe(91);
+    await expect(createRecord(ctx, 'transactions', { amount: 1, category: 'x', accountId: f.accounts[0]!.id })).rejects.toMatchObject({ fields: { accountId: expect.any(String) } });
+    await expect(createRecord(env, 'transactions', { amount: 1, category: 'x', accountId: bank.id })).rejects.toMatchObject({ fields: { accountId: expect.any(String) } });
+    await expect(createRecord(ctx, 'tasks', { title: 'x', projectId: (await db.query.projects.findFirst({ where: eq(t.projects.userId, envId) }))!.id })).rejects.toThrow();
+    expect(await contents(ctx.userId)).toEqual(before);
+
+    await removeDemo(ctx.userId);
+    expect(await findDemo(ctx.userId)).toBeUndefined();
+    expect(Object.values(await contents(envId)).every((v) => v === '[]')).toBe(true);
+    expect(await contents(ctx.userId)).toEqual(before);
+  }, 60_000);
+
+  it('la demostración no ejecuta automatizaciones por su cuenta y usa los modelos del titular sin poder cambiarlos', async () => {
+    const ctx = await newUser();
+    await saveProvider(ctx, { kind: 'openai_compatible', label: 'Mío', baseUrl: 'http://127.0.0.1:9/v1', model: 'm' });
+    const env = { ...ctx, userId: await openDemo({ ...ctx, name: 'Prueba' }) };
+    const [p] = await listProviders(env.userId);
+    expect(p).toMatchObject({ label: 'Mío' });
+    await expect(getProvider(env.userId, p!.id)).rejects.toThrow('ya no existe');
+    const a = await createRecord(env, 'automations', { name: 'Diario', kind: 'report', reportType: 'daily', frequency: 'daily', time: '08:00' });
+    await db.update(t.automations).set({ nextRunAt: new Date(Date.now() - 1000) }).where(eq(t.automations.id, a.id));
+    await runDue();
+    expect(await db.select().from(t.reports).where(eq(t.reports.userId, env.userId))).toEqual([]);
   }, 60_000);
 
   it('borrar la cuenta elimina todo lo del usuario', async () => {

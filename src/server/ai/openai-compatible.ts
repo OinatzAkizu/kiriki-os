@@ -30,14 +30,14 @@ export class OpenAiCompatibleProvider implements AiProvider {
       });
     } catch (e) {
       if (init.signal?.aborted) throw e;
-      throw new AiError(`No se puede conectar con ${new URL(this.base).host}. Comprueba que el servicio está en marcha y que la dirección es correcta.`);
+      throw new AiError(`No se puede conectar con ${new URL(this.base).host}. Comprueba que el servicio está en marcha y que la dirección es correcta.`, true);
     }
     if (res.ok) return res;
     const body = (await res.text().catch(() => '')).slice(0, 300);
     if (res.status === 401 || res.status === 403) throw new AiError('El servicio de IA no acepta la clave. Revísala en Configuración.');
     if (res.status === 404) throw new AiError('El servicio de IA no encuentra ese modelo o esa dirección. Revisa ambos en Configuración.');
-    if (res.status === 429) throw new AiError('Has alcanzado el límite de uso del servicio de IA. Espera un poco y reinténtalo.');
-    throw new AiError(`El servicio de IA ha devuelto un error (${res.status}): ${body}`);
+    if (res.status === 429) throw new AiError('Has alcanzado el límite de uso del servicio de IA. Espera un poco y reinténtalo.', true);
+    throw new AiError(`El servicio de IA ha devuelto un error (${res.status}): ${body}`, res.status >= 500);
   }
 
   private toMessages(system: string, messages: ModelMessage[]): unknown[] {
@@ -102,7 +102,7 @@ export class OpenAiCompatibleProvider implements AiProvider {
     }
     if (finish === 'length') throw new AiError('La respuesta ha superado la longitud máxima. Divide la petición en partes.');
     if (finish === 'content_filter') throw new AiError('El servicio de IA ha bloqueado esta petición con su filtro de contenido.');
-    if (finish === null && !text && !calls.length) throw new AiError('El servicio de IA ha cerrado la conexión sin responder.');
+    if (finish === null && !text && !calls.length) throw new AiError('El servicio de IA ha cerrado la conexión sin responder.', true);
     return {
       text, usage,
       toolCalls: calls.filter(Boolean).map((c, i) => ({ id: c.id || `call_${i}_${Date.now()}`, name: c.name, input: parseArgs(c.args) })),

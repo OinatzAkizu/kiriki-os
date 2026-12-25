@@ -14,7 +14,7 @@ Las dependencias van en un sentido: `domain` no conoce a nadie, `server` usa `do
 
 ## Registro de entidades
 
-`src/domain/entities.ts` describe los 16 tipos de registro editables: campos, obligatoriedad, límites y ayudas. De ahí salen la validación del servidor, los formularios, la API `/api/records/[entidad]` y las herramientas de creación de los agentes. Añadir un campo es tocar ese archivo y la tabla.
+`src/domain/entities.ts` describe los 18 tipos de registro editables: campos, obligatoriedad, límites y ayudas. De ahí salen la validación del servidor, los formularios, la API `/api/records/[entidad]` y las herramientas de creación de los agentes. Añadir un campo es tocar ese archivo y la tabla.
 
 ## Datos
 
@@ -24,7 +24,7 @@ Las tablas con datos personales llevan `user_id`. Antes de guardar una relación
 | --- | --- |
 | Acceso | `users`, `sessions`, `auth_attempts` |
 | Finanzas | `accounts`, `transactions`, `recurring`, `holdings`, `holding_valuations` |
-| Trading | `trades`, `trading_benchmarks` |
+| Trading | `trades`, `capital_movements`, `risk_rules`, `trading_benchmarks` |
 | Arbitraje | `matches` |
 | Trabajo | `projects`, `milestones`, `tasks`, `opportunities` |
 | Organización | `events`, `goals`, `habits`, `habit_logs` |
@@ -37,6 +37,24 @@ Las tablas con datos personales llevan `user_id`. Antes de guardar una relación
 
 Un partido cobrado, una operación cerrada o un encargo cobrado generan su movimiento en Finanzas. La clave única `(usuario, módulo, registro, parte)` impide duplicarlo: editar el partido actualiza el movimiento y quitar el cobro lo elimina. Esos movimientos no se editan a mano en Finanzas.
 
+### Qué cuenta en un saldo
+
+`src/domain/finance.ts` responde a las tres preguntas que antes se mezclaban:
+
+- **¿Ha ocurrido?** Un movimiento está `posted` (realizado) o `planned` (previsto). Solo cuenta lo realizado y con fecha de hoy o anterior.
+- **¿Está ya en el saldo inicial?** Lo anterior a la fecha de apertura de la cuenta aparece en el historial y en los gastos por categoría, pero no vuelve a sumar en el saldo.
+- **¿Liquida un fijo?** Solo si el movimiento lleva `recurring_id`. Ni la categoría ni el importe lo deciden; un parecido se propone en la Bandeja.
+
+La previsión se hace en dos pasos. `planForecast` reúne lo que falta por ocurrir, cada cosa en su fecha. `runPlan` lo recorre día a día y encuentra el punto más bajo. El plan no contiene historial, así que se envía al navegador y la simulación responde al instante.
+
+### Capital y riesgo en Trading
+
+El capital de un instante se reconstruye con lo ocurrido hasta entonces: aportaciones menos retiradas, más resultados. Los bonos van aparte y no amplían el límite. Al abrir una operación se guardan `capital_at_open` y `risk_limit_at_open`, y con ellos se juzga siempre. Si falta el dato, se dice; no se usa el de hoy.
+
+### Demostración
+
+Es otro propietario: una fila en `users` cuyo `demo_of` apunta al titular, que no puede iniciar sesión. La sesión lleva una marca y, mientras está activa, todas las lecturas y escrituras usan ese propietario. La separación es la misma que hay entre dos personas, sin filtros especiales que alguien pueda olvidar. Borrarla elimina esa fila y lo que cuelga de ella.
+
 ## Agentes
 
 Siete agentes con responsabilidad, herramientas y permisos propios: KIRIKI coordina, y Financiero, Trading, Arbitral, Programación, Empresarial y Productividad son especialistas.
@@ -44,10 +62,26 @@ Siete agentes con responsabilidad, herramientas y permisos propios: KIRIKI coord
 1. Cada mensaje crea una **ejecución** (`runs`), y cada herramienta o encargo es un **paso** (`run_steps`).
 2. KIRIKI puede encargar trabajo a varios especialistas en paralelo. Cada encargo es una ejecución hija.
 3. Antes de cada herramienta, el código comprueba permiso y argumentos. Si hace falta permiso, la ejecución se guarda y queda en espera, sin ocupar ningún proceso.
-4. El estado completo se guarda en cada paso. Si el servidor se reinicia, la ejecución se retoma.
+4. El estado completo se guarda en cada paso.
 5. Las cifras, tablas y gráficos se construyen con el resultado de la herramienta, no con el texto del modelo.
 
 Una ejecución se detiene tras 16 turnos sin respuesta final.
+
+### Cortes, reintentos y concurrencia
+
+| Problema | Cómo se evita |
+| --- | --- |
+| Repetir un cambio ya hecho | Cada paso tiene una clave única (turno y posición). Su resultado se guarda **en la misma transacción** que el cambio: o están los dos o ninguno. Al retomar, un paso con resultado se lee, no se ejecuta |
+| Dos procesos con la misma ejecución | Quien la toma recibe un turno (`lease_id`). Toda escritura comprueba que sigue siendo suyo; si no, se descarta |
+| Dos respuestas a la vez | Índices únicos parciales: una ejecución viva por conversación y por automatización |
+| El servidor se cae | Sin señal durante un minuto, la ejecución vuelve a la cola y continúa. Tras tres recuperaciones se da por fallida |
+| El proveedor falla un momento | La llamada se reintenta con espera. Aún no se ha ejecutado nada, así que repetirla no tiene efectos |
+| Doble envío de un mensaje | El navegador pone un identificador por envío. El segundo devuelve el primero |
+| La misma cita dos veces | La automatización reserva la cita y lo que genera lleva su clave |
+
+- **Encargos**: al continuar una petición se reanudan los encargos cortados. Los que ya respondieron se quedan como estaban.
+- **Cancelar** detiene la ejecución y todo lo que cuelga de ella, cierra sus aprobaciones y corta la llamada al modelo. No deshace cambios ya guardados.
+- **Aprobar** bloquea la fila: una aprobación se decide una vez, y no sirve si su ejecución ya terminó.
 
 ### Añadir una herramienta
 
@@ -57,9 +91,11 @@ Se define en `src/server/agents/tools` con nombre, descripción, esquema de argu
 
 `src/server/ai/types.ts` define una interfaz neutra. Hay dos adaptadores: Anthropic, con su SDK, y uno genérico para servicios compatibles con OpenAI, que cubre también modelos locales. Los modelos se piden al proveedor: no hay nombres escritos en el código.
 
+**Prueba de capacidades** (`src/server/ai/evaluate.ts`): siete pruebas con llamadas reales al modelo y herramientas ficticias, sin acceso a datos del usuario. Cada resultado lo decide el código comparando la respuesta con lo esperado, no el modelo. Se guarda con el nombre del modelo y se borra si este cambia.
+
 ## Memoria
 
-- **A corto plazo**: los últimos mensajes de la conversación.
+- **A corto plazo**: los últimos mensajes de la conversación. La pantalla carga 30 y pide los anteriores bajo demanda; el historial no tiene límite.
 - **A largo plazo**: recuerdos con categoría y origen. Un agente solo puede **proponer** uno, con una cita literal que el código comprueba contra lo que ha escrito el usuario. Hasta que se confirma, queda como «sin confirmar».
 - **Estructurada**: los propios módulos.
 - **Búsqueda**: texto completo en español de PostgreSQL. Entiende variantes de una palabra, no sinónimos. La búsqueda por significado, con vectores, está en el roadmap.

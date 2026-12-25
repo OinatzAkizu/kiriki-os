@@ -3,9 +3,10 @@ import clsx from 'clsx';
 import { ArrowUp, Paperclip, X } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { AgentKey } from '@/domain/modules';
-import type { MessageView } from '@/server/services/conversations';
+import { mergeLatest } from '@/domain/thread';
+import type { MessageView, Thread } from '@/server/services/conversations';
 import type { RunView } from '@/server/services/runs';
 import { api } from '../api';
 import { useShell } from '../shell/context';
@@ -13,6 +14,9 @@ import { Button, IconButton } from '../ui/button';
 import { useToast } from '../ui/toast';
 import { RunCard } from './run';
 import { isActive } from './run-status';
+
+/** Identificador de envío. `crypto.randomUUID` no existe fuera de HTTPS o localhost; esto sí. */
+const newId = () => { const b = crypto.getRandomValues(new Uint8Array(16)); b[6] = (b[6]! & 15) | 64; b[8] = (b[8]! & 63) | 128; return [...b].map((x, i) => (i === 4 || i === 6 || i === 8 || i === 10 ? '-' : '') + x.toString(16).padStart(2, '0')).join(''); };
 
 /** Sigue una ejecución hasta que termina. */
 function useRunStream(id: string | null, onRun: (r: RunView) => void) {
@@ -38,12 +42,13 @@ const IDEAS: Partial<Record<AgentKey, string[]>> = {
   productivity: ['Planifica mañana con lo que tengo pendiente', '¿Hay algún solapamiento esta semana?'],
 };
 
-export function Chat({ conversation, initial = [], agent: startAgent, draft = '', compact, onConversation }: { conversation?: string; initial?: MessageView[]; agent: AgentKey; draft?: string; compact?: boolean; onConversation?: (id: string) => void }) {
+export function Chat({ conversation, initial = [], more: startMore = false, agent: startAgent, draft = '', compact, onConversation }: { conversation?: string; initial?: MessageView[]; more?: boolean; agent: AgentKey; draft?: string; compact?: boolean; onConversation?: (id: string) => void }) {
   const router = useRouter();
   const toast = useToast();
   const { agents, aiReady } = useShell();
   const [id, setId] = useState<string | null>(conversation ?? null);
-  const [messages, setMessages] = useState<MessageView[]>(initial);
+  const [{ messages, more }, setThread] = useState<{ messages: MessageView[]; more: boolean }>({ messages: initial, more: startMore });
+  const [older, setOlder] = useState(false);
   const [agent, setAgent] = useState<AgentKey>(startAgent);
   const [touched, setTouched] = useState(false);
   const [text, setText] = useState(draft);
@@ -54,6 +59,11 @@ export function Chat({ conversation, initial = [], agent: startAgent, draft = ''
   const area = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const follow = useRef(true);
+  /** Altura antes de añadir mensajes por arriba, para que la lectura no salte. */
+  const held = useRef<number | null>(null);
+  const asked = useRef(0);
+  /** El mismo envío conserva su identificador si se repite tras un fallo de red: el servidor no lo duplica. */
+  const attempt = useRef<{ body: string; id: string } | null>(null);
 
   // En el panel lateral el agente propuesto es el de la pantalla, hasta que se elige otro o se empieza a hablar.
   const chosen = compact && !touched && !messages.length ? startAgent : agent;
@@ -61,20 +71,45 @@ export function Chat({ conversation, initial = [], agent: startAgent, draft = ''
   const live = messages.map((m) => m.run).find((r) => r && isActive(r.status)) ?? null;
 
   const onRun = useCallback((r: RunView) => {
-    setMessages((ms) => ms.map((m) => (m.run?.id === r.id ? { ...m, run: r } : m)));
+    setThread((s) => ({ ...s, messages: s.messages.map((m) => (m.run?.id === r.id ? { ...m, run: r } : m)) }));
     if (!isActive(r.status)) router.refresh();
   }, [router]);
   useRunStream(live?.id ?? null, onRun);
   // Al llegar con un texto preparado basta con pulsar Intro.
   useEffect(() => { const el = area.current; if (el && !compact && (draft || matchMedia('(pointer: fine)').matches)) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }, [compact, draft]);
-  useEffect(() => { if (messages.length && follow.current && box.current) box.current.scrollTop = box.current.scrollHeight; }, [messages]);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    if (held.current !== null) { el.scrollTop += el.scrollHeight - held.current; held.current = null; }
+    else if (messages.length && follow.current) el.scrollTop = el.scrollHeight;
+  }, [messages]);
 
-  const reload = useCallback(async (cid: string) => { const c = await api<{ messages: MessageView[] }>(`/api/conversations/${cid}`); setMessages(c.messages); }, []);
+  const reload = useCallback(async (cid: string) => {
+    const turn = (asked.current += 1);
+    const page = await api<Thread>(`/api/conversations/${cid}`);
+    // Si ha salido otra recarga después, esta respuesta ya es antigua.
+    if (turn === asked.current) setThread((s) => mergeLatest(s, { messages: page.messages, more: page.more }));
+  }, []);
+  const loadOlder = async () => {
+    const top = messages[0];
+    if (!id || !top || older) return;
+    setOlder(true);
+    try {
+      const page = await api<Thread>(`/api/conversations/${id}?before=${top.id}`);
+      held.current = box.current?.scrollHeight ?? null;
+      setThread((s) => (s.messages[0]?.id === top.id ? { messages: [...page.messages, ...s.messages], more: page.more } : s));
+    } catch (e) { toast((e as Error).message, true); }
+    setOlder(false);
+  };
   const post = async (body: Record<string, unknown>) => {
     setBusy(true);
     follow.current = true;
+    const full = { ...body, agentKey: chosen, ...(id ? { conversationId: id } : {}) };
+    const key = JSON.stringify(full);
+    if (attempt.current?.body !== key) attempt.current = { body: key, id: newId() };
     try {
-      const r = await api<{ conversationId: string }>('/api/chat', 'POST', { ...body, agentKey: chosen, ...(id ? { conversationId: id } : {}) });
+      const r = await api<{ conversationId: string }>('/api/chat', 'POST', { ...full, requestId: attempt.current.id });
+      attempt.current = null;
       setAgent(chosen);
       await reload(r.conversationId);
       if (!id) {
@@ -127,8 +162,9 @@ export function Chat({ conversation, initial = [], agent: startAgent, draft = ''
               <div className="mt-2 flex flex-wrap gap-1.5">{current.queries.slice(0, compact ? 6 : 14).map((x) => <Button key={x.tool} size="sm" disabled={busy} onClick={() => void post({ tool: x.tool, input: {} })}>{x.label}</Button>)}</div>
             </div>
           )}
+          {more && <div className="flex justify-center"><Button size="sm" variant="ghost" busy={older} onClick={() => void loadOlder()}>Ver mensajes anteriores</Button></div>}
           {messages.map((m) => (
-            <div key={m.id} className="space-y-4">
+            <div key={m.id} data-message className="space-y-4">
               <div className="ml-auto w-fit max-w-[85%] rounded-lg bg-raised px-3 py-2 text-base break-words whitespace-pre-wrap">{m.content}{m.attachments.length > 0 && <p className="mt-1 text-xs text-text-2">Adjuntos: {m.attachments.map((a) => a.name).join(', ')}</p>}</div>
               {m.run ? <RunCard run={m.run} compact={compact} onChange={() => { if (id) void reload(id); }} onRetry={m.id === messages.at(-1)?.id ? () => { if (id) void reload(id); } : undefined} /> : <p className="text-sm text-text-3">Sin respuesta.</p>}
             </div>

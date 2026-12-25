@@ -1,6 +1,7 @@
 import type { z } from 'zod';
 import type { Block } from '@/domain/blocks';
 import type { AgentKey } from '@/domain/modules';
+import type { Tx } from '../../db';
 import type { Ctx } from '../../services/activity';
 
 export type Permission = 'allow' | 'ask' | 'deny';
@@ -11,6 +12,8 @@ export interface ToolCtx extends Ctx {
   /** Mensajes del usuario en esta conversación: la única prueba válida para proponer un recuerdo. */
   userTexts: string[];
   runId?: string;
+  /** Transacción del motor. Toda escritura la usa: así el cambio y su recibo se guardan juntos o no se guarda ninguno. */
+  tx?: Tx;
 }
 export interface ToolOutput {
   /** Una línea para el registro. */

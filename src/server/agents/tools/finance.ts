@@ -3,7 +3,8 @@ import { z } from 'zod';
 import type { Block } from '@/domain/blocks';
 import { ACCOUNT_KINDS, HOLDING_KINDS, TRANSACTION_KINDS } from '@/domain/entities';
 import { fold, money, percent, plural, round2 } from '@/domain/format';
-import { addMonths, formatDay, formatMonth, isDay, monthEnd, monthOf } from '@/domain/time';
+import { addMonths, formatDay, formatMonth, isDay, monthEnd, monthOf, monthStart } from '@/domain/time';
+import { byCategory, cashFlow, isRealised } from '@/domain/finance';
 import { financeOverview, loadFinance, runForecast, worthSeries } from '../../services/finance';
 import { tool } from './types';
 
@@ -36,36 +37,35 @@ export const financeTools = [
   }),
   tool({
     name: 'list_transactions', label: 'Buscar movimientos', risk: 'read', agents: ['finance'],
-    description: 'Movimientos entre dos fechas, con filtro opcional por texto, categoría o tipo. Devuelve el total y hasta 40 apuntes.',
+    description: 'Movimientos entre dos fechas, con filtro opcional por texto, categoría o tipo. Devuelve el total de lo realizado y hasta 40 apuntes, cada uno marcado como realizado o previsto. Lo previsto aún no ha ocurrido.',
     schema: z.strictObject({
       from: day, to: day,
       kind: z.enum(Object.keys(TRANSACTION_KINDS) as [string, ...string[]]).optional(),
       text: z.string().max(80).optional().describe('Texto a buscar en el concepto o la categoría'),
     }),
     async run(ctx, i) {
-      const { txs } = await loadFinance(ctx);
+      const { txs, today } = await loadFinance(ctx);
       const q = fold(i.text ?? '');
       const found = txs.filter((x) => x.date >= i.from && x.date <= i.to && (!i.kind || x.kind === i.kind) && (!q || fold(`${x.description ?? ''} ${x.category}`).includes(q)));
-      const total = (k: string) => round2(found.filter((x) => x.kind === k).reduce((a, x) => a + x.amount, 0));
+      const total = (k: string) => round2(found.filter((x) => x.kind === k && isRealised(x, today)).reduce((a, x) => a + x.amount, 0));
       return {
         summary: `${plural(found.length, 'movimiento', 'movimientos')} del ${formatDay(i.from, 'short')} al ${formatDay(i.to, 'short')}`,
         blocks: [
-          { type: 'metrics', title: 'Totales del periodo', href: '/finanzas?vista=movimientos', items: [{ label: 'Ingresos', value: total('income'), format: 'money' }, { label: 'Gastos', value: total('expense'), format: 'money' }] },
-          { type: 'table', title: 'Movimientos', href: '/finanzas?vista=movimientos', columns: [{ key: 'date', label: 'Fecha', format: 'date' }, { key: 'text', label: 'Concepto' }, { key: 'category', label: 'Categoría' }, { key: 'kind', label: 'Tipo' }, { key: 'amount', label: 'Importe', format: 'money' }],
-            rows: found.slice(0, 40).map((x) => ({ date: x.date, text: x.description ?? x.category, category: x.category, kind: TRANSACTION_KINDS[x.kind as keyof typeof TRANSACTION_KINDS], amount: x.amount })), more: Math.max(0, found.length - 40) || undefined },
+          { type: 'metrics', title: 'Realizado en el periodo', href: '/finanzas?vista=movimientos', items: [{ label: 'Ingresos', value: total('income'), format: 'money' }, { label: 'Gastos', value: total('expense'), format: 'money' }] },
+          { type: 'table', title: 'Movimientos', href: '/finanzas?vista=movimientos', columns: [{ key: 'date', label: 'Fecha', format: 'date' }, { key: 'text', label: 'Concepto' }, { key: 'category', label: 'Categoría' }, { key: 'kind', label: 'Tipo' }, { key: 'state', label: 'Estado' }, { key: 'amount', label: 'Importe', format: 'money' }],
+            rows: found.slice(0, 40).map((x) => ({ date: x.date, text: x.description ?? x.category, category: x.category, kind: TRANSACTION_KINDS[x.kind as keyof typeof TRANSACTION_KINDS], state: isRealised(x, today) ? 'Realizado' : 'Previsto', amount: x.amount })), more: Math.max(0, found.length - 40) || undefined },
         ],
       };
     },
   }),
   tool({
     name: 'cash_flow', label: 'Flujo de caja', risk: 'read', agents: ['finance', 'kiriki'],
-    description: 'Ingresos, gastos, ahorro e inversión de cada mes, con la evolución del patrimonio.',
+    description: 'Ingresos, gastos y ahorro realizados de cada mes, con la evolución del patrimonio.',
     schema: z.strictObject({ months: z.number().int().min(2).max(24).default(6) }),
     async run(ctx, i) {
       const d = await loadFinance(ctx);
       const month = monthOf(d.today);
-      const flow = Array.from({ length: i.months }, (_, n) => addMonths(month, n - i.months + 1))
-        .map((m) => { const x = d.txs.filter((k) => monthOf(k.date) === m); const s = (k: string) => round2(x.filter((v) => v.kind === k).reduce((a, v) => a + v.amount, 0)); return { month: m, income: s('income'), expense: s('expense') }; });
+      const flow = cashFlow(d.txs, month, i.months, d.today);
       return {
         summary: `Flujo de los últimos ${i.months} meses`,
         blocks: [
@@ -78,7 +78,7 @@ export const financeTools = [
   }),
   tool({
     name: 'simulate_forecast', label: 'Previsión y escenarios', risk: 'read', agents: ['finance', 'kiriki', 'business'],
-    description: 'Proyecta la liquidez de los próximos meses con los fijos, los cobros pendientes y el gasto variable medio. Permite simular cambios. Es una estimación, no un hecho: preséntala como tal.',
+    description: 'Proyecta la liquidez de los próximos meses con los fijos sin liquidar, los movimientos previstos, los cobros pendientes en su fecha y el gasto variable medio. Permite simular cambios. Es una estimación, no un hecho: preséntala como tal.',
     schema: z.strictObject({
       months: z.number().int().min(1).max(24).default(6),
       incomeChangePercent: z.number().min(-100).max(500).default(0).describe('Variación de los ingresos fijos, en %'),
@@ -92,17 +92,16 @@ export const financeTools = [
       const base = runForecast(d, i.months);
       const f = changed ? runForecast(d, i.months, scenario) : base;
       const last = f.months.at(-1)!;
-      const min = Math.min(...f.months.map((m) => m.balance));
       return {
         summary: `Liquidez estimada en ${formatMonth(last.month)}: ${money(last.balance, ctx.currency)}`,
         blocks: [
           { type: 'metrics', title: changed ? 'Escenario simulado' : 'Previsión', href: '/finanzas?vista=prevision', items: [
             { label: `Liquidez en ${formatMonth(last.month)}`, value: last.balance, format: 'money', note: changed ? `${money(round2(last.balance - base.months.at(-1)!.balance), ctx.currency, { signed: true })} frente al plan actual` : undefined },
-            { label: 'Punto más bajo', value: min, format: 'money', tone: min < 0 ? 'neg' : undefined },
+            { label: 'Punto más bajo', value: f.lowest.balance, format: 'money', note: formatDay(f.lowest.date, 'short'), tone: f.lowest.balance < 0 ? 'neg' : undefined },
             { label: 'Gasto variable estimado', value: f.variableBase, format: 'money', note: f.basedOnMonths ? `media de ${plural(f.basedOnMonths, 'mes', 'meses')}` : 'sin historial suficiente' },
           ] },
-          { type: 'table', title: 'Detalle por mes', href: '/finanzas?vista=prevision', columns: [{ key: 'm', label: 'Mes' }, { key: 'in', label: 'Fijos', format: 'money' }, { key: 'rec', label: 'Cobros pendientes', format: 'money' }, { key: 'out', label: 'Gastos', format: 'money' }, { key: 'bal', label: 'Liquidez', format: 'money' }],
-            rows: f.months.map((m) => ({ m: formatMonth(m.month, 'monthShort'), in: m.fixedIncome, rec: m.receivables, out: round2(m.fixedExpense + m.variableExpense), bal: m.balance })) },
+          { type: 'table', title: 'Detalle por mes', href: '/finanzas?vista=prevision', columns: [{ key: 'm', label: 'Mes' }, { key: 'in', label: 'Ingresos previstos', format: 'money' }, { key: 'rec', label: 'Cobros pendientes', format: 'money' }, { key: 'out', label: 'Gastos', format: 'money' }, { key: 'bal', label: 'Liquidez', format: 'money' }],
+            rows: f.months.map((m) => ({ m: formatMonth(m.month, 'monthShort'), in: round2(m.fixedIncome + m.plannedIncome), rec: m.receivables, out: round2(m.fixedExpense + m.plannedExpense + m.variableExpense), bal: m.balance })) },
         ],
       };
     },
@@ -141,9 +140,9 @@ export const financeTools = [
     description: 'Compara el gasto por categoría de un mes con el anterior.',
     schema: z.strictObject({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).describe('AAAA-MM') }),
     async run(ctx, i) {
-      const { txs } = await loadFinance(ctx);
+      const { txs, today } = await loadFinance(ctx);
       const prev = addMonths(i.month, -1);
-      const of = (m: string) => { const r = new Map<string, number>(); for (const x of txs) if (x.kind === 'expense' && x.date >= `${m}-01` && x.date <= monthEnd(m)) r.set(x.category, round2((r.get(x.category) ?? 0) + x.amount)); return r; };
+      const of = (m: string) => new Map(byCategory(txs, 'expense', monthStart(m), monthEnd(m), today).map((c) => [c.category, c.amount]));
       const [a, b] = [of(i.month), of(prev)];
       const rows = [...new Set([...a.keys(), ...b.keys()])].map((c) => ({ c, now: a.get(c) ?? 0, before: b.get(c) ?? 0, diff: round2((a.get(c) ?? 0) - (b.get(c) ?? 0)) })).sort((x, y) => Math.abs(y.diff) - Math.abs(x.diff));
       const t1 = rows.reduce((s, r) => s + r.now, 0); const t0 = rows.reduce((s, r) => s + r.before, 0);

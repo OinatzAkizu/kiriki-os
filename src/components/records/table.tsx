@@ -107,7 +107,7 @@ export function DataTable({ entity, columns, rows, filters = [], empty, label, s
             <thead>
               <tr className="border-b border-line text-left">
                 {columns.map((c) => (
-                  <th key={c.key} scope="col" aria-sort={sort?.key === c.key ? (sort.desc ? 'descending' : 'ascending') : undefined} className={clsx('h-8 px-1.5 sm:px-2 text-xs font-[510] whitespace-nowrap text-text-2 first:pl-4', isNumeric(c.format) && 'text-right', c.minor && 'hidden lg:table-cell')}>
+                  <th key={c.key} scope="col" aria-sort={sort?.key === c.key ? (sort.desc ? 'descending' : 'ascending') : undefined} className={clsx('h-8 px-1.5 sm:px-2 text-xs font-[510] whitespace-nowrap text-text-2 first:pl-4 last:pr-4', isNumeric(c.format) && 'text-right', c.minor && 'hidden lg:table-cell')}>
                     <button type="button" onClick={() => setSort(sort?.key === c.key ? { key: c.key, desc: !sort.desc } : { key: c.key, desc: isNumeric(c.format) || c.format === 'date' })} className={clsx('hit inline-flex items-center gap-1 rounded-sm hover:text-text', isNumeric(c.format) && 'flex-row-reverse')}>
                       {c.label}{sort?.key === c.key && (sort.desc ? <ArrowDown size={12} aria-hidden /> : <ArrowUp size={12} aria-hidden />)}
                     </button>
@@ -126,7 +126,7 @@ export function DataTable({ entity, columns, rows, filters = [], empty, label, s
                 return (
                   <tr key={r.id} onClick={open} className={clsx('group border-b border-line last:border-0', open && 'cursor-pointer hover:bg-raised/60', r.muted && 'text-text-3')}>
                     {columns.map((c, i) => (
-                      <td key={c.key} className={clsx('h-9 px-1.5 py-1.5 first:pl-4 sm:px-2', isNumeric(c.format) ? 'num text-right whitespace-nowrap' : i === 0 ? 'max-w-36 min-w-28 sm:max-w-80' : 'max-w-56', c.format === 'date' && 'num sm:whitespace-nowrap', c.mono && 'font-mono text-xs', c.minor && 'hidden lg:table-cell')}>
+                      <td key={c.key} className={clsx('h-9 px-1.5 py-1.5 first:pl-4 last:pr-4 sm:px-2', isNumeric(c.format) ? 'num text-right whitespace-nowrap' : i === 0 ? 'max-w-36 min-w-28 sm:max-w-80' : 'max-w-56', c.format === 'date' && 'num sm:whitespace-nowrap', c.mono && 'font-mono text-xs', c.minor && 'hidden lg:table-cell')}>
                         {i === 0 && (open || r.href)
                           ? r.href ? <Link href={r.href} onClick={(e) => e.stopPropagation()} className="block rounded-sm font-[510] hover:underline">{render(c, r.cells[c.key])}</Link> : <button type="button" onClick={(e) => { e.stopPropagation(); open!(); }} className="block w-full rounded-sm text-left font-[510]">{render(c, r.cells[c.key])}</button>
                           : render(c, r.cells[c.key])}

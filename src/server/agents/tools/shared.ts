@@ -45,7 +45,7 @@ const creator = (key: EntityKey, name: string, agents: readonly AgentKey[], perm
   schema: entitySchema(key, 'create'),
   describe: async (i, ctx) => `Crear ${ENTITIES[key].one}\n${await sentence(ctx, key, i)}`,
   async run(ctx, i) {
-    const row = await createRecord(ctx, key, i);
+    const row = await createRecord(ctx, key, i, ctx.tx);
     const block: Block = { type: 'record', title: `${ENTITIES[key].one[0]!.toUpperCase()}${ENTITIES[key].one.slice(1)}: ${titleOf(key, row)}`, href: hrefOf(key, row), fields: await recordFields(ctx, key, row) };
     return { summary: `Creado: ${titleOf(key, row)}`, data: { ok: true, id: row.id }, blocks: [block] };
   },
@@ -57,7 +57,7 @@ const updater = (key: EntityKey, name: string, agents: readonly AgentKey[]) => t
   schema: z.strictObject({ id: z.uuid(), changes: entitySchema(key, 'update') }),
   describe: async (i, ctx) => `Modificar ${titleOf(key, await getRecord(ctx, key, String(i.id)))}\n${await sentence(ctx, key, i.changes as Record<string, unknown>)}`,
   async run(ctx, i) {
-    const row = await updateRecord(ctx, key, i.id, i.changes);
+    const row = await updateRecord(ctx, key, i.id, i.changes, ctx.tx);
     return { summary: `Modificado: ${titleOf(key, row)}`, data: { ok: true, id: row.id }, blocks: [{ type: 'record', title: titleOf(key, row), href: hrefOf(key, row), fields: await recordFields(ctx, key, row) }] };
   },
 });
@@ -68,8 +68,8 @@ export const recordTools = [
   creator('milestones', 'create_milestone', ['software'], 'ask'),
   creator('projects', 'create_project', ['software', 'business'], 'ask'),
   creator('goals', 'create_goal', ['productivity', 'finance'], 'ask'),
-  creator('transactions', 'create_transaction', ['finance'], 'ask', 'No la uses para partidos, operaciones de trading ni ventas: esos ingresos se apuntan solos desde su módulo.'),
-  creator('trades', 'create_trade', ['trading'], 'ask', 'Solo anota una operación ya hecha por el usuario en su diario: no envía órdenes a ningún bróker.'),
+  creator('transactions', 'create_transaction', ['finance'], 'ask', 'No la uses para partidos, operaciones de trading ni ventas: esos ingresos se apuntan solos desde su módulo. Si el usuario habla de algo que aún no ha ocurrido, usa status "planned". Usa recurringId solo si paga o cobra ese fijo mensual.'),
+  creator('trades', 'create_trade', ['trading'], 'ask', 'Solo anota una operación ya hecha por el usuario en su diario: no envía órdenes a ningún bróker. No rellenes capitalAtOpen ni riskLimitAtOpen: salen del historial.'),
   creator('matches', 'create_match', ['refereeing'], 'ask'),
   creator('opportunities', 'create_opportunity', ['business'], 'ask'),
   creator('automations', 'create_automation', ['kiriki'], 'ask', 'weekday: 1 = lunes … 7 = domingo.'),
@@ -97,8 +97,8 @@ export const sharedTools = [
     },
   }),
   tool({
-    name: 'list_references', label: 'Cuentas, proyectos y versiones', risk: 'read', agents: 'all',
-    description: 'Identificadores de cuentas, proyectos y versiones, necesarios para los campos accountId, projectId y milestoneId.',
+    name: 'list_references', label: 'Cuentas, proyectos, versiones y fijos', risk: 'read', agents: 'all',
+    description: 'Identificadores de cuentas, proyectos, versiones y fijos mensuales, necesarios para los campos accountId, projectId, milestoneId y recurringId.',
     schema: z.strictObject({}),
     async run(ctx) { return { summary: 'Identificadores consultados', data: await refOptions(ctx.userId) }; },
   }),
@@ -120,7 +120,7 @@ export const sharedTools = [
     }),
     describe: (i) => `Proponer este recuerdo: ${String(i.content)}`,
     async run(ctx, i) {
-      const m = await proposeMemory(ctx, i, ctx.userTexts);
+      const m = await proposeMemory(ctx, i, ctx.userTexts, ctx.tx);
       return { summary: `Propuesto: ${m.content}`, data: { ok: true, estado: 'pendiente de que el usuario lo confirme' }, blocks: [{ type: 'record', title: 'Recuerdo propuesto, sin confirmar', href: `/memoria?abrir=${m.id}`, fields: [{ label: 'Recuerdo', value: memoryLine(m) }, { label: 'Lo dijiste así', value: m.evidence ?? '' }] }] };
     },
   }),
@@ -180,7 +180,7 @@ export const sharedTools = [
     describe: async (i, ctx) => `Eliminar para siempre: ${titleOf(i.entity as EntityKey, await getRecord(ctx, i.entity as EntityKey, String(i.id)))} (${ENTITIES[i.entity as EntityKey].one})`,
     async run(ctx, i) {
       const row = await getRecord(ctx, i.entity, i.id);
-      await deleteRecord(ctx, i.entity, i.id);
+      await deleteRecord(ctx, i.entity, i.id, ctx.tx);
       return { summary: `Eliminado: ${titleOf(i.entity, row)}`, data: { ok: true } };
     },
   }),

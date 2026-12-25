@@ -107,7 +107,7 @@ export function RunCard({ run, compact, standalone, onRetry, onChange }: { run: 
       {run.output && <Markdown text={run.output} />}
       {active && !run.output && !pending.length && run.steps.every((s) => s.status !== 'running') && <p className="flex items-center gap-2 text-sm text-text-2"><LoaderCircle size={14} aria-hidden className="animate-spin" />Pensando</p>}
       {run.error && <ErrorNote action={onRetry && <Button size="sm" busy={busy} icon={<RotateCcw size={13} aria-hidden />} onClick={() => void act(async () => { const r = await api<{ runId: string }>(`/api/runs/${run.id}/retry`, 'POST'); onRetry(r.runId); })}>Reintentar</Button>}>{run.error}</ErrorNote>}
-      {run.status === 'cancelled' && onRetry && <Button size="sm" busy={busy} icon={<RotateCcw size={13} aria-hidden />} onClick={() => void act(async () => { const r = await api<{ runId: string }>(`/api/runs/${run.id}/retry`, 'POST'); onRetry(r.runId); })}>Volver a preguntar</Button>}
+      {run.status === 'cancelled' && onRetry && <Button size="sm" busy={busy} icon={<RotateCcw size={13} aria-hidden />} onClick={() => void act(async () => { const r = await api<{ runId: string }>(`/api/runs/${run.id}/retry`, 'POST'); onRetry(r.runId); })}>Continuar</Button>}
       {(all ? blocks : blocks.slice(0, max)).map((b, i) => <BlockView key={i} block={b} currency={currency} />)}
       {blocks.length > max && <Button size="sm" variant="ghost" onClick={() => setAll(!all)}>{all ? 'Ver menos resultados' : `Ver ${plural(blocks.length - max, 'resultado más', 'resultados más')}`}</Button>}
       {!active && run.trigger !== 'direct' && (

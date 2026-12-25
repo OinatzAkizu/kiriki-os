@@ -9,6 +9,11 @@ export function NewButton({ entity, defaults, variant = 'primary', children, siz
   const { create } = useRecords();
   return <Button variant={variant} size={size} icon={<Plus size={14} aria-hidden />} onClick={() => create(entity, defaults)}>{children ?? ENTITIES[entity].newLabel}</Button>;
 }
+/** Acción rápida: ocupa toda su celda para acertar con el pulgar. */
+export function QuickCreate({ entity }: { entity: EntityKey }) {
+  const { create } = useRecords();
+  return <button type="button" onClick={() => create(entity)} className="flex min-h-10 items-center gap-2 rounded-sm border border-line px-2.5 text-left text-sm hover:border-line-strong hover:bg-raised"><Plus size={14} aria-hidden className="shrink-0 text-mark" /><span className="min-w-0 truncate first-letter:uppercase">{ENTITIES[entity].one}</span></button>;
+}
 export function EditButton({ entity, id, values, children = 'Editar', size = 'sm' }: { entity: EntityKey; id: string; values: Record<string, unknown>; children?: ReactNode; size?: 'sm' | 'md' }) {
   const { edit } = useRecords();
   return <Button size={size} onClick={() => edit(entity, id, values)}>{children}</Button>;

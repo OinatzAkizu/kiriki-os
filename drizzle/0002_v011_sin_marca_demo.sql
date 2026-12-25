@@ -1,0 +1,19 @@
+ALTER TABLE "accounts" DROP COLUMN "is_demo";--> statement-breakpoint
+ALTER TABLE "automations" DROP COLUMN "is_demo";--> statement-breakpoint
+ALTER TABLE "trading_benchmarks" DROP COLUMN "is_demo";--> statement-breakpoint
+ALTER TABLE "capital_movements" DROP COLUMN "is_demo";--> statement-breakpoint
+ALTER TABLE "documents" DROP COLUMN "is_demo";--> statement-breakpoint
+ALTER TABLE "events" DROP COLUMN "is_demo";--> statement-breakpoint
+ALTER TABLE "goals" DROP COLUMN "is_demo";--> statement-breakpoint
+ALTER TABLE "habits" DROP COLUMN "is_demo";--> statement-breakpoint
+ALTER TABLE "holdings" DROP COLUMN "is_demo";--> statement-breakpoint
+ALTER TABLE "matches" DROP COLUMN "is_demo";--> statement-breakpoint
+ALTER TABLE "memories" DROP COLUMN "is_demo";--> statement-breakpoint
+ALTER TABLE "milestones" DROP COLUMN "is_demo";--> statement-breakpoint
+ALTER TABLE "opportunities" DROP COLUMN "is_demo";--> statement-breakpoint
+ALTER TABLE "projects" DROP COLUMN "is_demo";--> statement-breakpoint
+ALTER TABLE "recurring" DROP COLUMN "is_demo";--> statement-breakpoint
+ALTER TABLE "risk_rules" DROP COLUMN "is_demo";--> statement-breakpoint
+ALTER TABLE "tasks" DROP COLUMN "is_demo";--> statement-breakpoint
+ALTER TABLE "trades" DROP COLUMN "is_demo";--> statement-breakpoint
+ALTER TABLE "transactions" DROP COLUMN "is_demo";

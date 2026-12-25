@@ -12,7 +12,7 @@ export type Tx = Parameters<Parameters<Db['transaction']>[0]>[0] | Db;
 const store = globalThis as unknown as { __kirikiDb?: { db: Db; sql: postgres.Sql } };
 
 function connect() {
-  const sql = postgres(env().DATABASE_URL, { max: 15, onnotice: () => {} });
+  const sql = postgres(env().DATABASE_URL, { max: 20, onnotice: () => {} });
   return { sql, db: drizzle(sql, { schema }) };
 }
 const instance = () => (store.__kirikiDb ??= connect());
@@ -25,6 +25,25 @@ export const db: Db = new Proxy({} as Db, {
     return typeof value === 'function' ? (value as (...a: unknown[]) => unknown).bind(target) : value;
   },
 });
+let nesting = 0;
+const line: (() => void)[] = [];
+const MAX_NESTED = 5;
+/**
+ * Transacciones que, mientras duran, hacen consultas por otra conexión. Se limitan para que nunca ocupen
+ * todas las conexiones a la vez esperando una que no va a quedar libre.
+ */
+export async function nested<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
+  if (nesting >= MAX_NESTED) await new Promise<void>((r) => { line.push(r); });
+  else nesting += 1;
+  try {
+    return await db.transaction(fn);
+  } finally {
+    const next = line.shift();
+    if (next) next();
+    else nesting -= 1;
+  }
+}
+
 export const closeDb = async () => {
   await store.__kirikiDb?.sql.end();
   store.__kirikiDb = undefined;

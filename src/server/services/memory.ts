@@ -2,7 +2,7 @@ import 'server-only';
 import { and, desc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
 import { MEMORY_CATEGORIES, MEMORY_KINDS } from '@/domain/entities';
 import { fold } from '@/domain/format';
-import { db, t } from '../db';
+import { db, t, type Tx } from '../db';
 import { AppError } from '../errors';
 import { logActivity, type Ctx } from './activity';
 
@@ -41,14 +41,14 @@ const normal = (s: string) => fold(s).replace(/\s+/g, ' ');
  * Queda sin confirmar hasta que el usuario la acepta.
  */
 export async function proposeMemory(
-  ctx: Ctx, p: { content: string; kind: 'long' | 'short' | 'fact'; category: string; factKey?: string; quote: string }, userTexts: string[],
+  ctx: Ctx, p: { content: string; kind: 'long' | 'short' | 'fact'; category: string; factKey?: string; quote: string }, userTexts: string[], base: Tx = db,
 ): Promise<MemoryRow> {
   const quote = normal(p.quote);
   if (quote.length < 4 || !userTexts.some((x) => normal(x).includes(quote))) {
     throw new AppError(422, 'La cita no aparece en los mensajes del usuario. No se guardan suposiciones: usa palabras literales del usuario o pregúntale.');
   }
   if (p.kind === 'fact' && !p.factKey) throw new AppError(422, 'Un dato estructurado necesita factKey.');
-  return db.transaction(async (tx) => {
+  return base.transaction(async (tx) => {
     const [row] = await tx.insert(t.memories).values({
       userId: ctx.userId, content: p.content, kind: p.kind, category: p.category, factKey: p.kind === 'fact' ? p.factKey : null,
       status: 'unverified', source: 'agent', sourceRunId: ctx.actor.runId, evidence: p.quote,

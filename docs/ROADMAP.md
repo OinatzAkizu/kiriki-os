@@ -1,6 +1,23 @@
 # Roadmap
 
-## V0.1 Base (esta versión)
+## V0.1.1 Estabilidad (esta versión)
+
+- **Finanzas**: movimientos previstos y realizados, fijos enlazados con su pago, saldo inicial sin dobles cómputos y previsión día a día.
+- **Trading**: capital y límite de riesgo guardados al abrir cada operación. Aportaciones, retiradas, bonos y resultados por separado.
+- **Demostración** en un entorno aparte.
+- **Motor de agentes**: pasos que no se repiten, continuación tras un corte, control de concurrencia y cancelación completa.
+- **Prueba de capacidades** de los modelos de IA.
+- **Conversaciones** paginadas y sin envíos duplicados.
+- **Centro de operaciones** orientado a decisiones, Bandeja, barra móvil y periodo común.
+
+El detalle está en el [CHANGELOG](../CHANGELOG.md).
+
+### Pendiente de validar
+
+- Pasar la prueba de capacidades con modelos reales: los locales del equipo y al menos uno comercial.
+- Usar la aplicación varias semanas con datos reales antes de dar por buenas la previsión y los avisos.
+
+## V0.1 Base
 
 - Quince secciones conectadas, centro de operaciones, búsqueda global y paleta de comandos.
 - Cuentas de usuario, datos persistentes, exportación y borrado.
@@ -8,7 +25,7 @@
 - Proveedores de IA comerciales y locales. Consultas directas sin IA.
 - Memoria que se consulta, edita, confirma y borra.
 - Documentos PDF y de texto, buscables y con cita.
-- Datos de demostración identificados y separables.
+- Datos de demostración identificados.
 
 Adelantado de versiones posteriores:
 
@@ -18,9 +35,16 @@ Adelantado de versiones posteriores:
 - **Proyectos y Negocios**: versiones, errores, cartera de oportunidades y presupuestos.
 - **Automatizaciones**: informes y tareas de agentes con horario.
 
-## V0.2 Módulos especializados
+## V0.2 Datos propios y asistencia
 
-- Importar movimientos y operaciones desde CSV.
+La arquitectura, el impacto, el esfuerzo y las dependencias de cada punto están en [V0.2.md](V0.2.md).
+
+- **V0.2.0**: copias de seguridad y restauración, importación desde CSV con vista previa y detección de duplicados.
+- **V0.2.1**: tarifas arbitrales, liquidaciones con conciliación de cobros y configuración inicial guiada.
+- **V0.2.2**: presupuestos de IA, versiones de los recuerdos, bandeja inteligente e informe semanal coordinado.
+
+Sin versión asignada:
+
 - Presupuestos por categoría.
 - Etiquetas y capturas en el diario de trading.
 - Planes de entrenamiento con seguimiento.

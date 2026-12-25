@@ -5,12 +5,12 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { ENTITIES, type EntityKey } from '@/domain/entities';
-import { plural } from '@/domain/format';
 import { MODULES, type ModuleKey } from '@/domain/modules';
 import { api, useAction } from '../api';
+import { switchDemo } from '../dashboard/widgets';
 import { useRecords } from '../records/provider';
 import { Button, IconButton, Kbd, Tooltip } from '../ui/button';
-import { Overlay } from '../ui/dialog';
+import { Overlay, Sheet } from '../ui/dialog';
 import { Menu } from '../ui/menu';
 import { ShellCtx, type ShellData } from './context';
 import { GO, GROUPS, ICONS, Logo } from './nav';
@@ -26,7 +26,8 @@ const remember = (key: string, on: boolean) => { document.cookie = `${key}=${on 
 export function useMedia(query: string): boolean {
   return useSyncExternalStore((cb) => { const m = window.matchMedia(query); m.addEventListener('change', cb); return () => m.removeEventListener('change', cb); }, () => window.matchMedia(query).matches, () => false);
 }
-const CREATE: EntityKey[] = ['tasks', 'events', 'transactions', 'trades', 'matches', 'opportunities', 'goals', 'memories'];
+const CREATE: EntityKey[] = ['transactions', 'tasks', 'events', 'matches', 'trades', 'opportunities', 'goals', 'memories'];
+const CREATE_ICON: Partial<Record<EntityKey, ModuleKey>> = { transactions: 'finance', tasks: 'projects', events: 'calendar', matches: 'refereeing', trades: 'trading', opportunities: 'business', goals: 'goals', memories: 'memory' };
 
 export function Shell({ data, theme: initialTheme, collapsed: initialCollapsed, panel: initialPanel, children }: { data: ShellData; theme: string; collapsed: boolean; panel: boolean; children: ReactNode }) {
   const path = usePathname();
@@ -39,6 +40,7 @@ export function Shell({ data, theme: initialTheme, collapsed: initialCollapsed, 
   const [floating, setFloating] = useState(false);
   const [drawer, setDrawer] = useState(false);
   const [palette, setPalette] = useState(false);
+  const [quick, setQuick] = useState(false);
   const [theme, setThemeState] = useState(initialTheme);
   const wide = useMedia('(min-width: 1280px)');
   // En la pantalla del asistente el panel lateral sobraría.
@@ -76,7 +78,7 @@ export function Shell({ data, theme: initialTheme, collapsed: initialCollapsed, 
     return () => { window.removeEventListener('keydown', key); document.removeEventListener('visibilitychange', seen); };
   }, [router, togglePanel, toggleNav, allowed]);
   const [lastPath, setLastPath] = useState(path);
-  if (lastPath !== path) { setLastPath(path); setDrawer(false); setFloating(false); }
+  if (lastPath !== path) { setLastPath(path); setDrawer(false); setFloating(false); setQuick(false); }
 
   const ctx = useMemo(() => ({ ...data, module: current, panel: panel && allowed, togglePanel, openPalette: () => setPalette(true), theme, setTheme }), [data, current, panel, allowed, togglePanel, theme, setTheme]);
   const nextTheme = theme === 'dark' ? 'light' : theme === 'light' ? 'system' : 'dark';
@@ -96,7 +98,7 @@ export function Shell({ data, theme: initialTheme, collapsed: initialCollapsed, 
                   className={clsx('relative flex h-8 items-center gap-2.5 rounded-sm text-sm transition-colors duration-100 pointer-coarse:h-10', small ? 'w-9 justify-center' : 'px-2', on ? 'bg-raised font-[510] text-text' : 'text-text-2 hover:bg-raised/60 hover:text-text')}>
                   <Icon size={16} strokeWidth={1.75} aria-hidden className={clsx('shrink-0', on && 'text-mark')} />
                   {!small && <span className="min-w-0 flex-1 truncate">{MODULES[k].label}</span>}
-                  {k === 'agents' && data.approvals > 0 && (small ? <span className="absolute top-1 right-1 size-1.5 rounded-full bg-warn" /> : <span className="num text-xs text-warn" title="Aprobaciones pendientes">{data.approvals}</span>)}
+                  {k === 'inbox' && data.pending > 0 && (small ? <span className="absolute top-1 right-1 size-1.5 rounded-full bg-warn" /> : <span className="num text-xs text-warn" title="Pendientes de tu respuesta">{data.pending}</span>)}
                 </Link>
               );
               return <li key={k}>{small ? <Tooltip label={MODULES[k].label} side="right" className="flex">{link}</Tooltip> : link}</li>;
@@ -106,6 +108,16 @@ export function Shell({ data, theme: initialTheme, collapsed: initialCollapsed, 
       ))}
     </nav>
   );
+  const bar = (k: ModuleKey, label: string = MODULES[k].label) => {
+    const Icon = ICONS[k];
+    const on = current === k;
+    return (
+      <Link href={MODULES[k].href} aria-current={on ? 'page' : undefined} className={clsx('relative flex h-14 flex-1 flex-col items-center justify-center gap-0.5 text-2xs', on ? 'font-[560] text-text' : 'text-text-2')}>
+        <span className="relative grid h-6 place-items-center"><Icon size={20} strokeWidth={1.75} aria-hidden className={clsx(on && 'text-mark')} />{k === 'inbox' && data.pending > 0 && <span className="num absolute -top-1 left-3.5 min-w-4 rounded-full bg-warn px-1 text-center text-2xs leading-4 font-[620] text-bg">{data.pending > 9 ? '9+' : data.pending}</span>}</span>{label}
+        {k === 'inbox' && data.pending > 0 && <span className="sr-only">, {data.pending} pendientes</span>}
+      </Link>
+    );
+  };
   const account = (small: boolean) => (
     <div className={clsx('flex items-center gap-2 border-t border-line p-2', small && 'flex-col')}>
       {!small && <Link href="/configuracion" className="min-w-0 flex-1 rounded-sm px-2 py-1 hover:bg-raised"><span className="block truncate text-sm">{data.user.name}</span><span className="block truncate text-2xs text-text-3">{data.user.email}</span></Link>}
@@ -132,28 +144,37 @@ export function Shell({ data, theme: initialTheme, collapsed: initialCollapsed, 
               <Search size={14} aria-hidden className="shrink-0" /><span className="min-w-0 flex-1 truncate">Buscar o ejecutar</span><span className="hidden sm:block"><Kbd>Ctrl K</Kbd></span>
             </button>
             <div className="ml-auto flex items-center gap-1">
-              {data.approvals > 0 && <Link href="/agentes?vista=aprobaciones" className="hidden h-7 items-center rounded-sm bg-warn/12 px-2 text-xs text-warn hover:bg-warn/20 sm:flex">{plural(data.approvals, 'aprobación', 'aprobaciones')}</Link>}
-              <Menu label="Crear" items={CREATE.map((k) => ({ label: ENTITIES[k].newLabel, onSelect: () => records.create(k) }))} trigger={(p) => <Button {...p} icon={<Plus size={14} aria-hidden />} aria-label="Crear"><span className="hidden sm:inline">Crear</span></Button>} />
+              <span className="max-md:hidden"><Menu label="Crear" items={CREATE.map((k) => ({ label: ENTITIES[k].newLabel, onSelect: () => records.create(k) }))} trigger={(p) => <Button {...p} icon={<Plus size={14} aria-hidden />} aria-label="Crear">Crear</Button>} /></span>
               <span className="max-sm:hidden"><IconButton label={`Cambiar a tema ${themeName}`} onClick={() => setTheme(nextTheme)}>{theme === 'dark' ? <Moon size={16} aria-hidden /> : theme === 'light' ? <Sun size={16} aria-hidden /> : <SunMoon size={16} aria-hidden />}</IconButton></span>
               {allowed && <IconButton label="Asistente y contexto" shortcut="Ctrl J" side="left" aria-pressed={panel} onClick={togglePanel}><PanelRight size={16} aria-hidden /></IconButton>}
             </div>
           </header>
           {data.demo && (
             <div className="flex shrink-0 items-center gap-3 border-b border-line bg-wash px-4 py-1.5 text-xs text-on-wash md:px-6">
-              <span className="min-w-0 flex-1">Estás viendo datos de demostración, no son reales.<span className="max-md:hidden"> Tus propios registros se conservan al quitarlos.</span></span>
-              <button type="button" disabled={busy} onClick={() => void run(() => api('/api/demo', 'DELETE'), 'Datos de demostración eliminados.')} className="hit shrink-0 rounded-sm font-[560] underline underline-offset-2">Quitar demostración</button>
+              <span className="min-w-0 flex-1">Estás en la demostración.<span className="max-md:hidden"> Los datos son inventados y nada de lo que hagas aquí toca los tuyos.</span></span>
+              <button type="button" disabled={busy} onClick={() => void switchDemo(run, 'PATCH')} className="hit shrink-0 rounded-sm font-[560] underline underline-offset-2">Volver a mis datos</button>
+              <button type="button" disabled={busy} onClick={() => void switchDemo(run, 'DELETE')} className="hit shrink-0 rounded-sm underline underline-offset-2 max-sm:hidden">Borrar demostración</button>
             </div>
           )}
           <div className="flex min-h-0 flex-1">
             <main id="contenido" tabIndex={-1} className="min-w-0 flex-1 overflow-y-auto outline-none">{children}</main>
             {panel && allowed && wide && <aside aria-label="Asistente y contexto" className="flex w-[320px] shrink-0 flex-col border-l border-line bg-bg"><SidePanel /></aside>}
           </div>
+          {/* En el móvil, lo que se hace a diario queda al alcance del pulgar. */}
+          <nav aria-label="Accesos rápidos" className="flex shrink-0 border-t border-line bg-bg pb-[env(safe-area-inset-bottom)] md:hidden">
+            {bar('home', 'Inicio')}{bar('inbox')}
+            <button type="button" onClick={() => setQuick(true)} aria-haspopup="dialog" className="flex h-14 flex-1 flex-col items-center justify-center gap-0.5 text-2xs"><span className="grid h-6 w-10 place-items-center rounded-full bg-action text-on-action"><Plus size={16} aria-hidden /></span>Registrar</button>
+            {bar('assistant')}{bar('calendar', 'Agenda')}
+          </nav>
         </div>
       </div>
 
       <Overlay kind="drawer" open={drawer} onClose={() => setDrawer(false)} label="Menú">
         <div className="flex h-12 shrink-0 items-center gap-2 px-4 text-sm font-[620]"><Logo />KIRIKI OS</div>{nav(false)}{account(false)}
       </Overlay>
+      <Sheet open={quick} onClose={() => setQuick(false)} title="Registrar">
+        <ul className="divide-y divide-line">{CREATE.map((k) => { const Icon = ICONS[CREATE_ICON[k] ?? 'home']; return <li key={k}><button type="button" onClick={() => { setQuick(false); records.create(k); }} className="flex min-h-13 w-full items-center gap-3 text-left text-base"><Icon size={18} strokeWidth={1.75} aria-hidden className="shrink-0 text-text-2" />{ENTITIES[k].newLabel}</button></li>; })}</ul>
+      </Sheet>
       <Overlay kind="sheet" open={floating && !wide && allowed} onClose={() => setFloating(false)} label="Asistente y contexto"><SidePanel onClose={() => setFloating(false)} /></Overlay>
       <Palette open={palette} onClose={() => setPalette(false)} />
     </ShellCtx.Provider>

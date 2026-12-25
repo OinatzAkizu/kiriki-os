@@ -12,7 +12,7 @@ Un puesto de mando personal que se usa cada día. Tres reglas:
 2. **El color es una señal.** Verde y rojo solo significan resultado; el lima, acción o «ahora». Lo demás es neutro.
 3. **Cada cifra lleva a su origen.** No hay métricas decorativas: todo indicador abre la sección de donde sale.
 
-El elemento propio es el **carril del día**: una línea horaria con los compromisos y una marca lima en la hora actual. El símbolo es una cresta de gallo hecha con tres barras sobre una base, que también se lee como un gráfico.
+El elemento propio es el **carril del día**: una línea horaria con los compromisos y una marca lima en la hora actual. Lo pasado se atenúa, lo que está en curso lleva borde lima y un solape, ámbar; siempre con su texto. El símbolo es una cresta de gallo hecha con tres barras sobre una base, que también se lee como un gráfico.
 
 ## Color
 
@@ -69,9 +69,31 @@ Decisiones:
 | --- | --- |
 | desde 1024 px | Rejilla completa; el panel derecho convive con el contenido |
 | 768 a 1023 px | Una columna, barra lateral visible, tablas sin columnas secundarias |
-| menos de 768 px | Menú en cajón, carril del día como lista, cifras de dos en dos |
+| menos de 768 px | Menú en cajón, barra inferior, carril del día como lista, cifras de dos en dos |
 
 El contenido deja de crecer a 1440 px, o a 1600 px en el centro de operaciones.
+
+### Centro de operaciones
+
+Responde a tres preguntas en este orden: qué hago hoy, qué espera mi respuesta y qué viene. Las cifras van después.
+
+- Arriba, un resumen en frases calculado con los datos, cada cifra enlazada a su origen, y las acciones rápidas. Es la parte fija.
+- Debajo, bloques que cada persona elige y ordena. Se reparten en filas de 12 columnas y el último de cada fila se estira: nunca quedan huecos.
+- **Prioridad**: lleva siempre el motivo por el que está ahí, y es un dato («Vencida hace 2 días»), no una opinión.
+- **Decisión**: espera una respuesta y se resuelve en el sitio. No se puede descartar sin responder si bloquea algo.
+- **Aviso**: conviene verlo, no bloquea nada y se puede descartar. Tiene un botón que lleva a resolverlo.
+
+### Bandeja
+
+Misma distinción, sin mezclar: permisos, por confirmar, recuerdos propuestos, y al final avisos e informes. El número del menú cuenta solo lo que espera respuesta, nunca los avisos.
+
+### Móvil
+
+La barra inferior tiene cinco destinos: Inicio, Bandeja, Registrar, Asistente y Agenda. «Registrar» es el único relleno, en el centro, porque es lo que más se hace con el teléfono. Una acción que ya está en ella no se repite en la cabecera. Las notas largas de una sección pasan debajo de su título en lugar de recortarlo.
+
+### Demostración
+
+Banda de color `wash` bajo la barra superior, en todas las pantallas, con la salida a la vista. No es un aviso que se cierra: mientras se ven datos inventados, se dice.
 
 ## Componentes
 
@@ -93,7 +115,13 @@ En `src/components/ui`: botones, menús, diálogos, panel lateral, avisos, estad
 - Colores de serie validados para daltonismo en los dos temas: `#6A93E8` y `#C98B2E` en oscuro, `#3B6FD4` y `#B7791F` en claro.
 - Leyenda a partir de dos series. El texto nunca lleva el color de la serie.
 - Todos muestran el valor al pasar el cursor y tienen «Ver tabla».
-- Con pocos puntos, las fechas del eje se reparten a intervalos iguales.
+- El eje horizontal es proporcional al tiempo: un hueco de un mes se ve como un mes. Los meses y semanas sin datos aparecen, a cero.
+- Todo gráfico dice qué periodo enseña, junto al título.
+- El margen del eje se ajusta a su cifra más larga: ninguna sale cortada.
+
+### Periodo
+
+Un solo filtro, arriba a la derecha junto a la acción principal, con las mismas opciones en Finanzas, Trading y Arbitraje. Se conserva al cambiar de sección y va en la dirección, así que se puede guardar o compartir. Lo que no depende de él, como el saldo de hoy o la previsión, no lo enseña.
 
 ## Movimiento y accesibilidad
 

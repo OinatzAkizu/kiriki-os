@@ -7,7 +7,7 @@ import { ConfirmDialog } from '../ui/dialog';
 import { useToast } from '../ui/toast';
 import { RecordSheet } from './form';
 
-export type RefOptions = Partial<Record<EntityKey, { id: string; label: string; parent?: string }[]>>;
+export type RefOptions = Partial<Record<EntityKey, { id: string; label: string; parent?: string; kind?: string }[]>>;
 export interface AppData { today: string; currency: string; tz: string; refs: RefOptions }
 type Values = Record<string, unknown>;
 interface Open { entity: EntityKey; id?: string; values: Values }

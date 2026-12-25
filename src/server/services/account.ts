@@ -28,15 +28,15 @@ export async function saveSettings(ctx: Ctx, user: User, input: z.infer<typeof s
 }
 
 const EXPORTED = {
-  cuentas: t.accounts, movimientos: t.transactions, fijos: t.recurring, activos: t.holdings, valoraciones: t.holdingValuations, operaciones: t.trades, referencias: t.benchmarks,
+  cuentas: t.accounts, movimientos: t.transactions, fijos: t.recurring, activos: t.holdings, valoraciones: t.holdingValuations, operaciones: t.trades, capitalTrading: t.capitalMovements, reglasRiesgo: t.riskRules, referencias: t.benchmarks,
   partidos: t.matches, proyectos: t.projects, versiones: t.milestones, tareas: t.tasks, oportunidades: t.opportunities, eventos: t.events, objetivos: t.goals, habitos: t.habits,
   registroHabitos: t.habitLogs, documentos: t.documents, textoDocumentos: t.documentChunks, memoria: t.memories, agentes: t.agentSettings, conversaciones: t.conversations, mensajes: t.messages,
   ejecuciones: t.runs, pasos: t.runSteps, aprobaciones: t.approvals, automatizaciones: t.automations, informes: t.reports, avisosDescartados: t.alertDismissals, actividad: t.activity,
 };
 
 /** Todo lo del usuario salvo la contraseña, las sesiones y las claves de IA. */
-export async function exportData(user: User): Promise<Record<string, unknown>> {
-  const out: Record<string, unknown> = { formato: 'kiriki-os', version: 1, exportado: new Date().toISOString(), usuario: user };
+export async function exportData({ demo: _d, ownerId: _o, ...user }: User): Promise<Record<string, unknown>> {
+  const out: Record<string, unknown> = { formato: 'kiriki-os', version: 2, exportado: new Date().toISOString(), usuario: user };
   for (const [name, table] of Object.entries(EXPORTED)) {
     const rows = (await db.select().from(table as typeof t.accounts).where(eq((table as typeof t.accounts).userId, user.id))) as unknown as Record<string, unknown>[];
     out[name] = rows.map(({ userId: _u, state: _s, ...r }) => r);

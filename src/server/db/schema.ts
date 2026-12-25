@@ -5,7 +5,8 @@ import {
 } from 'drizzle-orm/pg-core';
 import type { Block } from '@/domain/blocks';
 import type { Preferences } from '@/domain/preferences';
-import type { RunState } from '@/server/agents/state';
+import type { CapabilityReport } from '@/domain/capabilities';
+import type { RunState, StepResult } from '@/server/agents/state';
 
 const bytea = customType<{ data: Buffer }>({ dataType: () => 'bytea' });
 const money = (name: string) => numeric(name, { precision: 14, scale: 2, mode: 'number' });
@@ -23,6 +24,11 @@ export const users = pgTable('users', {
   timezone: text().notNull().default('Europe/Madrid'),
   currency: text().notNull().default('EUR'),
   preferences: jsonb().$type<Preferences>().notNull().default({}),
+  /**
+   * Entorno de demostración de otra cuenta. Es un propietario aparte: sus datos no pueden mezclarse
+   * con los reales porque ninguna consulta cruza de un `user_id` a otro. No admite inicio de sesión.
+   */
+  demoOf: uuid('demo_of').unique().references((): AnyPgColumn => users.id, { onDelete: 'cascade' }),
   createdAt: ts('created_at').notNull().defaultNow(),
 });
 
@@ -32,6 +38,8 @@ export const sessions = pgTable('sessions', {
   userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
   expiresAt: ts('expires_at').notNull(),
   userAgent: text('user_agent'),
+  /** Esta sesión está viendo el entorno de demostración. */
+  demo: boolean().notNull().default(false),
   createdAt: ts('created_at').notNull().defaultNow(),
 }, (t) => [index('sessions_user').on(t.userId)]);
 
@@ -48,7 +56,6 @@ const owned = () => ({
 });
 const record = () => ({
   ...owned(),
-  isDemo: boolean('is_demo').notNull().default(false),
   updatedAt: ts('updated_at').notNull().defaultNow(),
 });
 
@@ -76,6 +83,12 @@ export const transactions = pgTable('transactions', {
   sourceModule: text('source_module').notNull().default('manual'),
   sourceId: uuid('source_id'),
   sourcePart: text('source_part'),
+  /** posted: realizado, mueve el saldo desde su fecha · planned: previsto, solo cuenta en la previsión */
+  status: text().notNull().default('posted'),
+  /** Fijo mensual que liquida. Solo este enlace da un fijo por pagado o cobrado. */
+  recurringId: uuid('recurring_id').references((): AnyPgColumn => recurring.id, { onDelete: 'set null' }),
+  /** No se repite: queda fuera del gasto habitual que usa la previsión. */
+  extraordinary: boolean().notNull().default(false),
 }, (t) => [
   index('transactions_user_date').on(t.userId, t.date),
   uniqueIndex('transactions_source').on(t.userId, t.sourceModule, t.sourceId, t.sourcePart),
@@ -88,6 +101,8 @@ export const recurring = pgTable('recurring', {
   amount: money('amount').notNull(),
   category: text().notNull(),
   dayOfMonth: integer('day_of_month').notNull(),
+  startDate: day('start_date').notNull().default(sql`current_date`),
+  endDate: day('end_date'),
   active: boolean().notNull().default(true),
 }, (t) => [index('recurring_user').on(t.userId)]);
 
@@ -132,7 +147,27 @@ export const trades = pgTable('trades', {
   mistakes: text().array().notNull().default(sql`'{}'::text[]`),
   notes: text(),
   accountId: uuid('account_id').references(() => accounts.id, { onDelete: 'set null' }),
+  /** Fotografía del momento de abrir. No cambia aunque después cambien el capital o la regla. */
+  capitalAtOpen: money('capital_at_open'),
+  riskLimitAtOpen: money('risk_limit_at_open'),
 }, (t) => [index('trades_user_opened').on(t.userId, t.openedAt)]);
+
+/** Capital de trading con fecha: aportado, bonos y retiradas. Los resultados salen de las operaciones. */
+export const capitalMovements = pgTable('capital_movements', {
+  ...record(),
+  at: ts('at').notNull(),
+  kind: text().notNull(),
+  amount: money('amount').notNull(),
+  notes: text(),
+}, (t) => [index('capital_movements_user').on(t.userId, t.at)]);
+
+/** Riesgo máximo por operación, con la fecha desde la que se aplica. */
+export const riskRules = pgTable('risk_rules', {
+  ...record(),
+  since: ts('since').notNull(),
+  maxRiskPercent: numeric('max_risk_percent', { precision: 5, scale: 2, mode: 'number' }).notNull(),
+  notes: text(),
+}, (t) => [index('risk_rules_user').on(t.userId, t.since)]);
 
 export const benchmarks = pgTable('trading_benchmarks', {
   ...record(),
@@ -158,6 +193,8 @@ export const matches = pgTable('matches', {
   fee: money('fee').notNull().default(0),
   travelKm: numeric('travel_km', { precision: 8, scale: 1, mode: 'number' }),
   travelAmount: money('travel_amount').notNull().default(0),
+  /** Cuándo se espera cobrar. Sin fecha se usa el plazo habitual. */
+  paymentDueOn: day('payment_due_on'),
   paidAt: day('paid_at'),
   accountId: uuid('account_id').references(() => accounts.id, { onDelete: 'set null' }),
   selfRating: numeric('self_rating', { precision: 3, scale: 1, mode: 'number' }),
@@ -328,6 +365,8 @@ export const aiProviders = pgTable('ai_providers', {
   isDefault: boolean('is_default').notNull().default(false),
   checkedAt: ts('checked_at'),
   checkError: text('check_error'),
+  /** Resultado de la prueba de capacidades del modelo. */
+  capabilities: jsonb().$type<CapabilityReport>(),
 }, (t) => [index('ai_providers_user').on(t.userId)]);
 
 export const agentSettings = pgTable('agent_settings', {
@@ -363,6 +402,12 @@ export const runs = pgTable('runs', {
   inputTokens: integer('input_tokens').notNull().default(0),
   outputTokens: integer('output_tokens').notNull().default(0),
   state: jsonb().$type<RunState>(),
+  /** Quién la está ejecutando. Un proceso que ha perdido el turno no puede escribir nada más. */
+  leaseId: uuid('lease_id'),
+  /** Veces que se ha retomado tras una interrupción. */
+  recoveries: integer().notNull().default(0),
+  /** Identifica el origen (la cita de una automatización): el mismo origen no crea dos ejecuciones. */
+  dedupeKey: text('dedupe_key'),
   heartbeatAt: ts('heartbeat_at'),
   startedAt: ts('started_at'),
   finishedAt: ts('finished_at'),
@@ -370,6 +415,10 @@ export const runs = pgTable('runs', {
   index('runs_user').on(t.userId, t.createdAt),
   index('runs_parent').on(t.parentRunId),
   index('runs_conversation').on(t.conversationId),
+  uniqueIndex('runs_dedupe').on(t.userId, t.dedupeKey),
+  // Una sola respuesta en curso por conversación y una sola ejecución viva por automatización.
+  uniqueIndex('runs_one_per_conversation').on(t.conversationId).where(sql`${t.status} in ('queued','running','waiting') and ${t.parentRunId} is null`),
+  uniqueIndex('runs_one_per_automation').on(t.automationId).where(sql`${t.status} in ('queued','running','waiting') and ${t.parentRunId} is null`),
 ]);
 
 /** Cada mensaje del usuario apunta a la ejecución que lo responde; la respuesta vive en `runs.output`. */
@@ -379,7 +428,9 @@ export const messages = pgTable('messages', {
   content: text().notNull(),
   runId: uuid('run_id').references(() => runs.id, { onDelete: 'set null' }),
   attachments: jsonb().$type<{ id: string; name: string }[]>().notNull().default([]),
-}, (t) => [index('messages_conversation').on(t.conversationId, t.createdAt)]);
+  /** Lo pone el navegador: repetir el mismo envío no crea otro mensaje. */
+  requestId: uuid('request_id'),
+}, (t) => [index('messages_conversation').on(t.conversationId, t.createdAt), uniqueIndex('messages_request').on(t.userId, t.requestId)]);
 
 export const runSteps = pgTable('run_steps', {
   ...owned(),
@@ -387,6 +438,10 @@ export const runSteps = pgTable('run_steps', {
   kind: text().notNull(),
   name: text().notNull(),
   callId: text('call_id'),
+  /** Posición de la llamada en la ejecución (turno:orden). Es la clave de idempotencia. */
+  key: text(),
+  /** Respuesta entregada al modelo. Se guarda en la misma transacción que el efecto de la herramienta. */
+  result: jsonb().$type<StepResult>(),
   input: jsonb().$type<unknown>(),
   summary: text(),
   blocks: jsonb().$type<Block[]>().notNull().default([]),
@@ -394,7 +449,7 @@ export const runSteps = pgTable('run_steps', {
   status: text().notNull(),
   error: text(),
   finishedAt: ts('finished_at'),
-}, (t) => [index('run_steps_run').on(t.runId, t.createdAt)]);
+}, (t) => [index('run_steps_run').on(t.runId, t.createdAt), uniqueIndex('run_steps_key').on(t.runId, t.key)]);
 
 export const approvals = pgTable('approvals', {
   ...owned(),
@@ -407,7 +462,7 @@ export const approvals = pgTable('approvals', {
   reason: text().notNull(),
   status: text().notNull().default('pending'),
   decidedAt: ts('decided_at'),
-}, (t) => [index('approvals_user').on(t.userId, t.status)]);
+}, (t) => [index('approvals_user').on(t.userId, t.status), index('approvals_step').on(t.stepId)]);
 
 // ───────────── Automatizaciones, informes y registro ─────────────
 
@@ -427,6 +482,10 @@ export const automations = pgTable('automations', {
   lastRunAt: ts('last_run_at'),
   lastStatus: text('last_status'),
   lastError: text('last_error'),
+  /** Cita que se está ejecutando. Si el proceso muere, otro la retoma con la misma clave. */
+  claimedSlot: ts('claimed_slot'),
+  claimedAt: ts('claimed_at'),
+  attempts: integer().notNull().default(0),
 }, (t) => [index('automations_due').on(t.enabled, t.nextRunAt)]);
 
 export const reports = pgTable('reports', {
@@ -437,8 +496,10 @@ export const reports = pgTable('reports', {
   blocks: jsonb().$type<Block[]>().notNull(),
   automationId: uuid('automation_id'),
   runId: uuid('run_id').references(() => runs.id, { onDelete: 'set null' }),
+  /** Cita de la automatización: la misma cita no genera dos informes. */
+  dedupeKey: text('dedupe_key'),
   readAt: ts('read_at'),
-}, (t) => [index('reports_user').on(t.userId, t.createdAt)]);
+}, (t) => [index('reports_user').on(t.userId, t.createdAt), uniqueIndex('reports_run').on(t.runId), uniqueIndex('reports_dedupe').on(t.userId, t.dedupeKey)]);
 
 export const alertDismissals = pgTable('alert_dismissals', {
   userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),

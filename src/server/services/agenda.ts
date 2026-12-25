@@ -1,8 +1,8 @@
 import 'server-only';
-import { and, eq, gte, isNotNull, lt, lte, ne } from 'drizzle-orm';
+import { and, eq, gt, gte, isNotNull, lt, lte, ne, or } from 'drizzle-orm';
 import { sortAgenda, type AgendaItem } from '@/domain/agenda';
 import { MATCH_STATUS } from '@/domain/entities';
-import { addDays, dayIn, timeIn, zonedToDate, type Day } from '@/domain/time';
+import { addDays, dayIn, formatDay, timeIn, zonedToDate, type Day } from '@/domain/time';
 import { db, t } from '../db';
 import type { Ctx } from './activity';
 
@@ -12,7 +12,7 @@ export async function loadAgenda(ctx: Ctx, from: Day, to: Day): Promise<AgendaIt
   const end = zonedToDate(`${addDays(to, 1)}T00:00`, ctx.tz);
   const u = ctx.userId;
   const [events, matches, tasks, goals, milestones, opps] = await Promise.all([
-    db.select().from(t.events).where(and(eq(t.events.userId, u), gte(t.events.startsAt, start), lt(t.events.startsAt, end))),
+    db.select().from(t.events).where(and(eq(t.events.userId, u), lt(t.events.startsAt, end), or(gte(t.events.startsAt, start), gt(t.events.endsAt, start)))),
     db.select().from(t.matches).where(and(eq(t.matches.userId, u), ne(t.matches.status, 'cancelled'), gte(t.matches.startsAt, start), lt(t.matches.startsAt, end))),
     db.select().from(t.tasks).where(and(eq(t.tasks.userId, u), gte(t.tasks.dueDate, from), lte(t.tasks.dueDate, to))),
     db.select().from(t.goals).where(and(eq(t.goals.userId, u), eq(t.goals.status, 'active'), gte(t.goals.dueDate, from), lte(t.goals.dueDate, to))),
@@ -21,10 +21,13 @@ export async function loadAgenda(ctx: Ctx, from: Day, to: Day): Promise<AgendaIt
     db.select().from(t.opportunities).where(and(eq(t.opportunities.userId, u), isNotNull(t.opportunities.nextAction), gte(t.opportunities.nextActionDate, from), lte(t.opportunities.nextActionDate, to))),
   ]);
   return sortAgenda([
-    ...events.map((e): AgendaItem => ({
-      id: e.id, source: 'event', title: e.title, detail: e.location ?? undefined, day: dayIn(e.startsAt, ctx.tz), time: timeIn(e.startsAt, ctx.tz),
-      startsAt: e.startsAt, endsAt: e.endsAt ?? undefined, href: `/calendario?abrir=${e.id}`,
-    })),
+    ...events.map((e): AgendaItem => {
+      const day = dayIn(e.startsAt, ctx.tz);
+      const base = { id: e.id, source: 'event' as const, title: e.title, startsAt: e.startsAt, endsAt: e.endsAt ?? undefined, href: `/calendario?abrir=${e.id}` };
+      // Lo que empezó antes y sigue en marcha también ocupa este periodo.
+      if (day < from) return { ...base, day: from, continues: true, detail: [`Desde el ${formatDay(day, 'short')}`, e.location].filter(Boolean).join(', ') };
+      return { ...base, detail: e.location ?? undefined, day, time: timeIn(e.startsAt, ctx.tz) };
+    }),
     ...matches.map((m): AgendaItem => ({
       id: m.id, source: 'match', title: `${m.homeTeam} – ${m.awayTeam}`,
       detail: [m.role, m.venue, m.status === 'done' ? MATCH_STATUS.done : null].filter(Boolean).join(', '),

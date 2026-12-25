@@ -82,8 +82,8 @@ function translate(e: unknown, signal?: AbortSignal): unknown {
   if (e instanceof Anthropic.AuthenticationError) return new AiError('Anthropic no acepta la clave de API. Revísala en Configuración.');
   if (e instanceof Anthropic.PermissionDeniedError) return new AiError('La clave de Anthropic no tiene permiso para usar este modelo.');
   if (e instanceof Anthropic.NotFoundError) return new AiError('Anthropic no reconoce este modelo. Elige otro en Configuración.');
-  if (e instanceof Anthropic.RateLimitError) return new AiError('Has alcanzado el límite de uso de Anthropic. Espera un poco y reinténtalo.');
-  if (e instanceof Anthropic.APIConnectionError) return new AiError('No se puede conectar con Anthropic. Comprueba la conexión del servidor.');
-  if (e instanceof Anthropic.APIError) return new AiError(`Anthropic ha devuelto un error (${e.status ?? 'sin código'}): ${e.message.slice(0, 300)}`);
+  if (e instanceof Anthropic.RateLimitError) return new AiError('Has alcanzado el límite de uso de Anthropic. Espera un poco y reinténtalo.', true);
+  if (e instanceof Anthropic.APIConnectionError) return new AiError('No se puede conectar con Anthropic. Comprueba la conexión del servidor.', true);
+  if (e instanceof Anthropic.APIError) return new AiError(`Anthropic ha devuelto un error (${e.status ?? 'sin código'}): ${e.message.slice(0, 300)}`, (e.status ?? 0) >= 500);
   return e;
 }

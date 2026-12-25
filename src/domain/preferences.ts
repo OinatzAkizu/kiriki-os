@@ -1,10 +1,44 @@
 import { z } from 'zod';
 
+export const HOME_BLOCKS = ['priorities', 'decisions', 'commitments', 'alerts', 'money', 'trading', 'refereeing', 'goals', 'projects', 'agents'] as const;
+export type HomeBlock = (typeof HOME_BLOCKS)[number];
+/** Nombre y ancho preferido de cada bloque, en doceavos. */
+export const HOME_BLOCK_INFO: Record<HomeBlock, { label: string; help: string; span: number }> = {
+  priorities: { label: 'Prioridades del día', help: 'Las tareas y pasos que más pesan hoy, con el motivo.', span: 6 },
+  decisions: { label: 'Decisiones pendientes', help: 'Lo que está parado hasta que contestes.', span: 6 },
+  commitments: { label: 'Compromisos', help: 'El día de hoy y lo próximo en la agenda.', span: 12 },
+  alerts: { label: 'Avisos', help: 'Problemas y oportunidades detectados con reglas.', span: 5 },
+  money: { label: 'Dinero', help: 'Patrimonio, liquidez y previsión.', span: 7 },
+  trading: { label: 'Trading este mes', help: 'Resultado, riesgo y semanas recientes.', span: 5 },
+  refereeing: { label: 'Arbitraje', help: 'Próximas designaciones y cobros.', span: 3 },
+  goals: { label: 'Objetivos', help: 'Avance frente al plazo.', span: 4 },
+  projects: { label: 'Proyectos activos', help: 'Próxima versión y errores abiertos.', span: 6 },
+  agents: { label: 'Actividad de los agentes', help: 'Últimas ejecuciones.', span: 6 },
+};
+export const DEFAULT_HOME: HomeBlock[] = ['priorities', 'decisions', 'commitments', 'money', 'alerts', 'trading', 'refereeing', 'goals', 'projects', 'agents'];
+
+/** Reparte los bloques en filas de doce sin dejar huecos: el último de cada fila se estira. */
+export function layoutHome(blocks: readonly HomeBlock[]): { key: HomeBlock; span: number }[] {
+  const out: { key: HomeBlock; span: number }[] = [];
+  let used = 0;
+  for (const key of blocks) {
+    const { span } = HOME_BLOCK_INFO[key];
+    if (used + span > 12) { out.at(-1)!.span += 12 - used; used = 0; }
+    out.push({ key, span });
+    used = (used + span) % 12;
+  }
+  if (used) out.at(-1)!.span += 12 - used;
+  return out;
+}
+
 /** Preferencias guardadas por usuario. Todo es opcional: lo que falta usa su valor por defecto. */
 export const preferencesSchema = z.object({
   theme: z.enum(['dark', 'light', 'system']).optional(),
-  tradingCapital: z.number().positive().max(1e12).nullable().optional(),
-  maxRiskPercent: z.number().positive().max(100).nullable().optional(),
+  /** Bloques del centro de operaciones: el orden es el de la lista y lo que falta está oculto. */
+  home: z.array(z.enum(HOME_BLOCKS)).max(HOME_BLOCKS.length).refine((x) => new Set(x).size === x.length, 'Hay bloques repetidos.').optional(),
   onboardingDone: z.boolean().optional(),
 });
-export type Preferences = z.infer<typeof preferencesSchema>;
+export type Preferences = z.infer<typeof preferencesSchema> & {
+  /** Lo pone el servidor cuando el entorno de demostración ha terminado de cargarse. */
+  demoReady?: boolean;
+};

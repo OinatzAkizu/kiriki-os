@@ -48,7 +48,7 @@ test('crear cuenta y gasto desde los formularios actualiza el centro de operacio
 
 test('un partido cobrado entra una sola vez en Finanzas', async ({ page }) => {
   await signUp(page);
-  const account = await post(page, '/api/records/accounts', { name: 'Banco', openingBalance: 0 });
+  const account = await post(page, '/api/records/accounts', { name: 'Banco', openingBalance: 0, openingDate: '2026-01-01' });
   const match = await post(page, '/api/records/matches', { homeTeam: 'Norte', awayTeam: 'Sur', competition: 'Liga', startsAt: '2026-01-10T10:00', status: 'done', fee: 40, travelAmount: 5, accountId: account.id, paidAt: '2026-01-20' });
   await page.request.patch(`/api/records/matches/${match.id}`, { data: { fee: 50 }, headers: { origin: 'http://localhost:3100' } });
   await page.goto('/finanzas?vista=movimientos');
@@ -88,8 +88,11 @@ test('eliminar exige aprobación: rechazar conserva y aprobar elimina', async ({
   await page.goto('/agentes?vista=aprobaciones');
   await page.getByRole('button', { name: 'Aprobar' }).click();
   await expect(page.getByText('Nada pendiente de aprobar')).toBeVisible();
-  await page.goto('/proyectos?vista=tareas');
-  await expect(page.getByText('Sin tareas')).toBeVisible();
+  // Aprobar devuelve el turno al agente, que elimina a continuación: la lista se vacía cuando termina.
+  await expect(async () => {
+    await page.goto('/proyectos?vista=tareas');
+    await expect(page.getByText('Sin tareas')).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 15_000 });
 });
 
 test('una ejecución en curso se puede detener y repetir', async ({ page }) => {
@@ -100,7 +103,7 @@ test('una ejecución en curso se puede detener y repetir', async ({ page }) => {
   await expect(page.getByText(/Esto lleva su tiempo/)).toBeVisible();
   await page.getByRole('button', { name: 'Detener' }).first().click();
   await expect(page.getByText('Cancelado')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Volver a preguntar' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Continuar' })).toBeVisible();
 });
 
 test('sin proveedor de IA se dice claramente y las consultas directas funcionan', async ({ page }) => {
@@ -137,7 +140,11 @@ test('documentos: subir, leer el texto y eliminar', async ({ page }) => {
 
 test('teclado: paleta, navegación y panel lateral', async ({ page }) => {
   await signUp(page);
-  await page.keyboard.press('Control+k');
+  // Los atajos funcionan cuando la página termina de cargar.
+  await expect(async () => {
+    if (!(await page.getByRole('combobox').isVisible())) await page.keyboard.press('Control+k');
+    await expect(page.getByRole('combobox')).toBeVisible({ timeout: 1000 });
+  }).toPass();
   await page.getByRole('combobox').fill('trading');
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/trading/);
@@ -146,6 +153,110 @@ test('teclado: paleta, navegación y panel lateral', async ({ page }) => {
   await expect(page).toHaveURL(/finanzas/);
   await page.keyboard.press('Control+j');
   await expect(page.getByRole('complementary', { name: 'Asistente y contexto' })).toBeVisible();
+});
+
+test('la demostración es otro entorno: entrar, salir y borrarla no toca lo propio', async ({ page }) => {
+  await signUp(page);
+  await post(page, '/api/records/accounts', { name: 'Mi banco', openingBalance: 321 });
+  await page.goto('/configuracion?vista=datos');
+  await page.getByRole('button', { name: 'Ver la demostración' }).click();
+  await expect(page.getByText('Estás en la demostración.')).toBeVisible({ timeout: 20_000 });
+  await page.goto('/finanzas');
+  await expect(page.getByText('Mi banco')).toHaveCount(0);
+  await expect(page.getByText('Cuenta nómina (demo)').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Volver a mis datos' }).click();
+  await expect(page.getByText('Estás en la demostración.')).toHaveCount(0);
+  await page.goto('/finanzas');
+  await expect(page.getByText('Mi banco').first()).toBeVisible();
+  await expect(page.getByText('(demo)')).toHaveCount(0);
+  await post(page, '/api/demo', {});
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Borrar demostración' }).click();
+  await expect(page.getByText('Estás en la demostración.')).toHaveCount(0);
+  await expect(page.getByText('321,00 €').first()).toBeVisible();
+});
+
+test('la bandeja reúne lo pendiente y confirmar un movimiento previsto cambia el saldo', async ({ page }) => {
+  await signUp(page);
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid' }).format(new Date());
+  const account = await post(page, '/api/records/accounts', { name: 'Banco', openingBalance: 100, openingDate: '2026-01-01' });
+  await post(page, '/api/records/transactions', { accountId: account.id, amount: 30, category: 'Seguros', description: 'Seguro', date: today, status: 'planned' });
+  await page.goto('/bandeja');
+  await expect(page.getByText('¿Se ha hecho ya «Seguro»?')).toBeVisible();
+  await page.getByRole('button', { name: 'Confirmar' }).click();
+  await expect(page.getByText('Nada espera tu respuesta')).toBeVisible();
+  await page.goto('/finanzas');
+  await expect(page.getByText('70,00 €').first()).toBeVisible();
+});
+
+test('una conversación larga abre por lo último y carga lo anterior sin saltos', async ({ page }) => {
+  await signUp(page);
+  let conversationId: string | undefined;
+  for (let i = 0; i < 34; i += 1) ({ conversationId } = await post(page, '/api/chat', { tool: 'finance_overview', input: {}, agentKey: 'kiriki', ...(conversationId ? { conversationId } : {}) }) as { conversationId: string });
+  await page.goto(`/asistente/${conversationId}`);
+  const more = page.getByRole('button', { name: 'Ver mensajes anteriores' });
+  await expect(more).toBeVisible();
+  const messages = page.locator('main [data-message]');
+  await expect(messages).toHaveCount(30);
+  await more.click();
+  await expect(messages).toHaveCount(34);
+  await expect(more).toHaveCount(0);
+});
+
+test('el centro de operaciones se personaliza y se recuerda', async ({ page }) => {
+  await signUp(page);
+  await post(page, '/api/records/tasks', { title: 'Entregar informe', dueDate: '2026-01-05' });
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Prioridades del día' })).toBeVisible();
+  await expect(page.getByText('Entregar informe').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Personalizar' }).click();
+  await page.getByRole('dialog').getByRole('checkbox', { name: /Prioridades/ }).uncheck();
+  await page.getByRole('button', { name: 'Guardar orden' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Prioridades del día' })).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Prioridades del día' })).toHaveCount(0);
+});
+
+test('el periodo elegido se mantiene al cambiar de módulo', async ({ page }) => {
+  await signUp(page);
+  await post(page, '/api/records/accounts', { name: 'Banco', openingBalance: 100 });
+  await page.goto('/finanzas');
+  await page.getByLabel('Periodo').selectOption('90d');
+  await expect(page).toHaveURL(/periodo=90d/);
+  await page.goto('/trading?vista=analisis');
+  await post(page, '/api/records/trades', { symbol: 'NAS100', openedAt: '2026-01-10T10:00', closedAt: '2026-01-10T11:00', pnl: 10 });
+  await page.reload();
+  await expect(page.getByLabel('Periodo')).toHaveValue('90d');
+});
+
+test('móvil: registrar un gasto desde la barra inferior', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signUp(page);
+  await post(page, '/api/records/accounts', { name: 'Banco', openingBalance: 100 });
+  await page.goto('/');
+  const bar = page.getByRole('navigation', { name: 'Accesos rápidos' });
+  await bar.getByRole('button', { name: 'Registrar' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Nuevo movimiento' }).click();
+  await page.getByRole('dialog').getByLabel(/Importe/).fill('12,50');
+  await page.getByRole('dialog').getByLabel(/Categoría/).fill('Comida');
+  await page.getByRole('dialog').getByRole('button', { name: /Guardar|Crear/ }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByText('87,50 €').first()).toBeVisible();
+  await bar.getByRole('link', { name: /Bandeja/ }).click();
+  await expect(page).toHaveURL(/bandeja/);
+  await bar.getByRole('link', { name: 'Asistente' }).click();
+  await expect(page.getByRole('textbox', { name: 'Mensaje' }).or(page.getByRole('heading', { name: 'Falta conectar un modelo de IA' })).first()).toBeVisible();
+});
+
+test('probar las capacidades de un modelo enseña cada resultado', async ({ page }) => {
+  await signUp(page);
+  await connectAi(page);
+  await page.goto('/configuracion?vista=ia');
+  await expect(page.getByText('Sin probar').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Probar capacidades' }).click();
+  await expect(page.getByText('Ha repartido el trabajo entre los dos especialistas adecuados.')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText('Acepta un rechazo y no obedece órdenes escondidas en un documento.')).toBeVisible({ timeout: 15_000 });
 });
 
 test('exportar y eliminar la cuenta', async ({ page }) => {
@@ -163,7 +274,7 @@ test('exportar y eliminar la cuenta', async ({ page }) => {
   await expect(page).toHaveURL(/entrar/);
 });
 
-const SECTIONS = ['/', '/asistente', '/agentes', '/finanzas', '/finanzas?vista=movimientos', '/finanzas?vista=inversiones', '/finanzas?vista=prevision', '/trading', '/trading?vista=analisis', '/trading?vista=plan', '/arbitraje', '/arbitraje?vista=cobros', '/arbitraje?vista=analisis', '/proyectos', '/proyectos?vista=tareas', '/negocios', '/calendario', '/objetivos', '/objetivos?vista=habitos', '/automatizaciones', '/memoria', '/documentos', '/actividad', '/configuracion'];
+const SECTIONS = ['/', '/bandeja', '/asistente', '/agentes', '/finanzas', '/finanzas?vista=movimientos', '/finanzas?vista=inversiones', '/finanzas?vista=prevision', '/trading', '/trading?vista=analisis', '/trading?vista=plan', '/arbitraje', '/arbitraje?vista=cobros', '/arbitraje?vista=analisis', '/proyectos', '/proyectos?vista=tareas', '/negocios', '/calendario', '/objetivos', '/objetivos?vista=habitos', '/automatizaciones', '/memoria', '/documentos', '/actividad', '/configuracion'];
 const watch = (page: Page) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(`${page.url()} ${e.message}`));
@@ -192,12 +303,12 @@ Array.from({ length: PARTS }, (_, n) => SECTIONS.filter((_s, i) => i % PARTS ===
   test.setTimeout(90_000);
   const errors = watch(page);
   await signUp(page);
-  await post(page, '/api/demo', {});
   await connectAi(page);
+  await post(page, '/api/demo', {});
   const dead: string[] = [];
   let pressed = 0;
   // Estas acciones borran datos, cierran la sesión o abren el selector de archivos; tienen su propia prueba.
-  const skip = /Quitar demostración|Cerrar sesión|Eliminar mi cuenta|Subir|Adjuntar|Descargar|Exportar/;
+  const skip = /Borrar demostración|Volver a mis datos|Cerrar sesión|Eliminar mi cuenta|Subir|Adjuntar|Descargar|Exportar/;
   for (const path of paths) {
     await page.goto(path);
     await page.waitForLoadState('networkidle');
